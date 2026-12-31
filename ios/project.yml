@@ -24,9 +24,8 @@ targets:
       properties:
         CFBundleDisplayName: TUNR
         CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "3"
+        CFBundleVersion: "4"
         UILaunchScreen: { UIColorName: Launch }
-        UIUserInterfaceStyle: Dark
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSLocalNetworkUsageDescription: TUNR plays playlists and streams from devices in your home.

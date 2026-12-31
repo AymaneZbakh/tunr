@@ -5,7 +5,6 @@ struct LiveView: View {
     @EnvironmentObject private var library: Library
     @StateObject private var channels = Pager<Channel>("library_channels")
     @State private var choice = Choice.all
-    @State private var open = false
     @State private var search = ""
     @State private var guide: [Int: NowNext] = [:]
 
@@ -17,25 +16,13 @@ struct LiveView: View {
 
     var body: some View {
         NavigationStack {
-            Categories(kind: "live", all: "All channels", choice: $choice, open: $open) {
-                list.safeAreaInset(edge: .top, spacing: 0) {
-                    if player.inline { InlinePlayer().background(Color.ground) }
-                }
-            }
+            Categories(kind: "live", all: "All channels", choice: $choice) { list }
             .background(Color.ground)
             .navigationTitle(choice.name ?? (choice == .favorites ? "Favourites" : "Live TV"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Categories", systemImage: "line.3.horizontal") { withAnimation(.snappy) { open.toggle() } }
-                }
-            }
             .searchable(text: $search, prompt: "Search channels")
-            .miniPlayer(on: .live)
         }
-        #if DEBUG
-        .onReceive(NotificationCenter.default.publisher(for: Trial.openCategories)) { _ in withAnimation(.snappy) { open.toggle() } }
-        #endif
+        .miniPlayer(on: .live)
         .task(id: Wanted(choice: choice, search: search, revision: library.revision)) {
             if !search.isEmpty { try? await Task.sleep(nanoseconds: 250_000_000) }
             guard !Task.isCancelled else { return }
@@ -60,6 +47,7 @@ struct LiveView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .id(channels.list)
             .task(id: channels.items.count) { await readGuide() }
         }
     }
@@ -69,7 +57,7 @@ struct LiveView: View {
             player.play(.channel(channel), among: channels.items)
         } label: {
             HStack(spacing: 14) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.07))
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.07))
                     .frame(width: 62, height: 46)
                     .overlay { Artwork(url: channel.logo, width: 62, fit: true).padding(6) }
                 VStack(alignment: .leading, spacing: 3) {

@@ -5,6 +5,7 @@ struct TunrApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @StateObject private var player = Player.shared
     @StateObject private var library = Library.shared
+    @StateObject private var look = Look.shared
 
     var body: some Scene {
         WindowGroup {
@@ -17,8 +18,9 @@ struct TunrApp: App {
             }
             .environmentObject(player)
             .environmentObject(library)
-            .preferredColorScheme(.dark)
-            .tint(.gold)
+            .environmentObject(look)
+            .preferredColorScheme(Theme.named(look.theme).light ? .light : .dark)
+            .tint(Theme.named(look.theme).accent)
         }
     }
 }
@@ -40,11 +42,16 @@ enum Tab: Hashable { case home, live, movies, series, settings }
 struct RootView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
+    @EnvironmentObject private var look: Look
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        GeometryReader { box in
-            ZStack {
+        ZStack {
+            if !library.loaded {
+                Color.ground.ignoresSafeArea()
+            } else if library.welcoming {
+                WelcomePage()
+            } else {
                 TabView(selection: $player.tab) {
                     HomeView().tabItem { Label("Home", systemImage: "house") }.tag(Tab.home)
                     LiveView().tabItem { Label("Live TV", systemImage: "tv") }.tag(Tab.live)
@@ -52,13 +59,18 @@ struct RootView: View {
                     GridPage(kind: .series).tabItem { Label("Series", systemImage: "rectangle.stack") }.tag(Tab.series)
                     SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(Tab.settings)
                 }
-                if player.expanded {
-                    FullPlayer().transition(.move(edge: .bottom)).zIndex(1)
-                }
             }
-            .onChange(of: box.size.width > box.size.height) { wide in player.turned(wide: wide) }
+        }
+        // Another theme draws every page again.
+        .id(look.theme)
+        .overlay {
+            ZStack {
+                if player.expanded { FullPlayer().transition(.move(edge: .bottom)) }
+            }
+            .animation(look.motion, value: player.expanded)
         }
         .ignoresSafeArea(.keyboard)
+        .task { await Prefs.shared.load() }
         .task { await library.load() }
         .onChange(of: phase) { phase in
             // iOS stops drawing for an app that is not in front.

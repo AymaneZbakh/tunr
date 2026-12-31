@@ -7,7 +7,6 @@ struct GridPage: View {
     @StateObject private var movies = Pager<Movie>("library_movies")
     @StateObject private var series = Pager<Series>("library_series")
     @State private var choice = Choice.all
-    @State private var open = false
     @State private var search = ""
 
     private struct Wanted: Equatable {
@@ -22,19 +21,14 @@ struct GridPage: View {
 
     var body: some View {
         NavigationStack {
-            Categories(kind: kind.rawValue, all: "All \(name.lowercased())", choice: $choice, open: $open) { grid }
+            Categories(kind: kind.rawValue, all: "All \(name.lowercased())", choice: $choice) { grid }
                 .background(Color.ground)
                 .navigationTitle(choice.name ?? (choice == .favorites ? "Favourites" : name))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Categories", systemImage: "line.3.horizontal") { withAnimation(.snappy) { open.toggle() } }
-                    }
-                }
                 .searchable(text: $search, prompt: "Search \(name.lowercased())")
                 .navigationDestination(for: Title.self) { TitlePage(title: $0) }
-                .miniPlayer(on: kind == .movie ? .movies : .series)
         }
+        .miniPlayer(on: kind == .movie ? .movies : .series)
         .task(id: Wanted(choice: choice, search: search, revision: library.revision)) {
             if !search.isEmpty { try? await Task.sleep(nanoseconds: 250_000_000) }
             guard !Task.isCancelled else { return }
@@ -64,6 +58,7 @@ struct GridPage: View {
                 }
                 .padding(16)
             }
+            .id(kind == .movie ? movies.list : series.list)
         }
     }
 }

@@ -340,14 +340,6 @@ pub fn run() {
         // The main page loading again (reload, web view recovery) leaves no
         // picture or player controls behind from the page before.
         .on_page_load(|webview, payload| {
-            // The test on a simulated iPhone (scripts/ios) drives the page with a
-            // script: there is no other way in. Not in the app people install.
-            #[cfg(all(target_os = "ios", debug_assertions))]
-            if payload.event() == tauri::webview::PageLoadEvent::Finished {
-                if let Some(script) = std::env::var("TUNR_TEST_SCRIPT").ok().and_then(|p| std::fs::read_to_string(p).ok()) {
-                    let _ = webview.eval(script);
-                }
-            }
             if webview.label() != "main" || payload.event() != tauri::webview::PageLoadEvent::Started {
                 return;
             }

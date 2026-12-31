@@ -24,7 +24,7 @@ struct TitlePage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Color.white.opacity(0.05)
+                Color.primary.opacity(0.05)
                     .frame(height: 300)
                     .overlay { Artwork(url: backdrop ?? poster, width: 500) }
                     .clipped()
@@ -36,7 +36,7 @@ struct TitlePage: View {
                     }
                     if title.kind == .movie { movieActions } else { favoriteButton }
                     if let failure { Text(failure).foregroundStyle(.orange) }
-                    if let overview, !overview.isEmpty { Text(overview).font(.body).foregroundStyle(.white.opacity(0.85)) }
+                    if let overview, !overview.isEmpty { Text(overview).font(.body).foregroundStyle(Color.primary.opacity(0.85)) }
                     if let cast = movie?.cast ?? series?.cast, !cast.isEmpty {
                         Text("With \(cast.prefix(5).joined(separator: ", "))").font(.footnote).foregroundStyle(.secondary)
                     }
@@ -125,10 +125,10 @@ struct TitlePage: View {
 
     private func row(_ e: Episode) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07))
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.07))
                 .frame(width: 124, height: 70)
                 .overlay { Artwork(url: e.still, width: 124) }
-                .overlay { Image(systemName: "play.fill").shadow(radius: 4) }
+                .overlay { Image(systemName: "play.fill").foregroundStyle(.white).shadow(radius: 4) }
                 .overlay(alignment: .bottom) { if let p = e.progress, p > 0.01 { ProgressView(value: min(p, 1)).padding(5) } }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {

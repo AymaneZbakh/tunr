@@ -219,6 +219,16 @@ pub struct SourceSecret {
     pub headers: Vec<(String, String)>,
 }
 
+/// A playlist file's place. iOS moves the app's folder with every update, so
+/// the copies kept in it are named from there.
+fn local_file(path: &str) -> PathBuf {
+    let path = PathBuf::from(path);
+    match std::env::var_os("HOME") {
+        Some(home) if cfg!(target_os = "ios") && path.is_relative() => PathBuf::from(home).join(path),
+        _ => path,
+    }
+}
+
 impl SourceSpec {
     pub fn from_provider(kind: ProviderKind, config: &Value, secret: Option<&Value>) -> AppResult<Self> {
         let config: SourceConfig =
@@ -244,7 +254,7 @@ impl SourceSpec {
                         Origin::Url(url)
                     }
                 } else if let Some(path) = config.path.clone().filter(|p| !p.trim().is_empty()) {
-                    Origin::File(PathBuf::from(path.trim()))
+                    Origin::File(local_file(path.trim()))
                 } else {
                     return Err(AppError::InvalidInput("a playlist address or file is required".into()));
                 };

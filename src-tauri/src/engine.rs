@@ -23,7 +23,7 @@ type OnDone = extern "C" fn(*mut c_void, bool, *const c_char);
 /// The caller's context and the picture's bytes (none when it has none).
 type OnImage = extern "C" fn(*mut c_void, *const u8, usize);
 
-const EVENTS: [&str; 7] = [
+const EVENTS: [&str; 8] = [
     "catalog://changed",
     "sources://progress",
     "sources://guide",
@@ -31,6 +31,7 @@ const EVENTS: [&str; 7] = [
     crate::playback::PLAYER_STATE_EVENT,
     crate::playback::PLAYER_ISSUE_EVENT,
     "media://changed",
+    "parental://changed",
 ];
 
 /// Swift's context, handed back once from whichever thread finishes.
@@ -151,7 +152,8 @@ fn json<T: Serialize>(value: &T) -> AppResult<String> {
 
 /// The commands the app may call: name, and what it takes.
 macro_rules! dispatch {
-    ($app:ident, $name:ident, $args:ident; $($module:ident :: $command:ident ( $($arg:ident : $kind:ty),* );)*) => {
+    ($app:ident, $name:ident, $args:ident; $($module:ident :: $command:ident ( $($arg:ident : $kind:ty),* );)*
+     => $($with_app:ident ( $($app_arg:ident : $app_kind:ty),* );)*) => {
         match $name {
             "player_attach_layer" => json(&attach($app, read($args)?).await?),
             "player_play_item" => {
@@ -160,6 +162,18 @@ macro_rules! dispatch {
                 struct Args { item: crate::catalog::library::ItemRef, variant: Option<i64>, from_start: Option<bool> }
                 let a: Args = read($args)?;
                 json(&crate::commands::player_play_item($app.clone(), $app.state(), a.item, a.variant, a.from_start).await?)
+            }
+            // An app on iOS cannot start itself again: the backup is put in place
+            // the next time TUNR is opened.
+            "backup_restore" => {
+                #[derive(Deserialize)]
+                struct Args { name: String }
+                let Args { name } = read($args)?;
+                let data = $app.state::<AppState>().paths.data_dir.clone();
+                tokio::task::spawn_blocking(move || crate::backup::stage_restore(&data, &name))
+                    .await
+                    .map_err(|e| AppError::Internal(e.to_string()))??;
+                Ok("null".into())
             }
             "app_rendered" => {
                 #[derive(Deserialize)]
@@ -173,6 +187,13 @@ macro_rules! dispatch {
                 struct Args { $($arg: $kind),* }
                 let Args { $($arg),* } = read($args)?;
                 json(&crate::$module::$command($app.state(), $($arg),*).await?)
+            })*
+            $(stringify!($with_app) => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args { $($app_arg: $app_kind),* }
+                let Args { $($app_arg),* } = read($args)?;
+                json(&crate::personal_commands::$with_app($app.clone(), $app.state(), $($app_arg),*).await?)
             })*
             _ => Err(AppError::InvalidInput("unknown command".into())),
         }
@@ -189,6 +210,7 @@ async fn run(name: &str, args: &str) -> AppResult<String> {
     let app = APP.get().ok_or_else(|| AppError::Internal("not started".into()))?;
     dispatch! { app, name, args;
         commands::settings_get();
+        commands::diagnostics_get();
         commands::settings_update(changes: serde_json::Value);
         commands::player_command(command: crate::playback::PlayerCommand);
         commands::player_state();
@@ -197,6 +219,19 @@ async fn run(name: &str, args: &str) -> AppResult<String> {
         personal_commands::progress_mark(target: ProgressTarget, watched: bool);
         personal_commands::storage_info();
         personal_commands::storage_clear_images();
+        personal_commands::storage_clear_cache();
+        personal_commands::storage_compact();
+        personal_commands::search_rebuild();
+        personal_commands::search_forget(text: Option<String>);
+        personal_commands::history_clear_kind(kind: Option<crate::userdata::HistoryKind>);
+        personal_commands::progress_clear();
+        personal_commands::backup_list();
+        personal_commands::backup_create();
+        personal_commands::backup_delete(name: String);
+        personal_commands::parental_status();
+        personal_commands::parental_categories();
+        personal_commands::group_kinds_list();
+        personal_commands::group_kind_set(playlist_id: PlaylistId, name: String, kind: Option<ContentKind>);
         data_commands::providers_list();
         data_commands::provider_create(input: ProviderInput);
         data_commands::provider_update(id: ProviderId, input: ProviderInput);
@@ -224,5 +259,21 @@ async fn run(name: &str, args: &str) -> AppResult<String> {
         data_commands::metadata_tmdb_configured();
         data_commands::metadata_tmdb_set_key(key: String);
         data_commands::metadata_tmdb_remove_key();
+        data_commands::metadata_sources();
+        data_commands::guide_sources_list();
+        data_commands::guide_source_add(name: String, url: String);
+        data_commands::guide_source_update(id: i64, patch: crate::catalog::guide::GuideSourcePatch);
+        data_commands::guide_source_remove(id: i64);
+        data_commands::guide_source_refresh(id: i64);
+        data_commands::playlist_set_guide_offset(playlist_id: PlaylistId, minutes: i32);
+        data_commands::guide_unmatched(limit: Option<u32>);
+        data_commands::guide_channels_search(text: String, limit: Option<u32>);
+        data_commands::epg_mapping_set(channel_id: i64, epg_channel: Option<String>);
+        =>
+        parental_set_pin(current: Option<String>, pin: String);
+        parental_remove_pin(current: String);
+        parental_unlock(pin: String);
+        parental_lock();
+        parental_set_categories(changes: Vec<crate::parental::CategoryLock>);
     }
 }

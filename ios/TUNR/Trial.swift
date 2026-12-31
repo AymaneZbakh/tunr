@@ -28,52 +28,102 @@ import SwiftUI
 
     /// Shows a page for long enough to be photographed.
     private static func show(_ name: String) async {
-        await wait(2)
+        await wait(1.5)
         await say("shot \(name)")
-        await wait(5)
+        await wait(3.5)
+    }
+
+    /// Opens and closes a page's categories while it is filmed.
+    private static func filmCategories(_ kind: String) async {
+        await say("clip menu\(kind)")
+        await wait(2.5)
+        for _ in 0 ..< 4 {
+            NotificationCenter.default.post(name: openCategories, object: kind)
+            await wait(1)
+        }
+        await wait(2)
     }
 
     private static func run(_ list: String) async throws {
         let player = Player.shared
+        let library = Library.shared
+        let prefs = Prefs.shared
         await wait(2)
         await show("empty")
-        try await Library.shared.add(kind: "m3u", name: "Test", server: nil, username: nil, secret: ["url": list])
+        // Kept and read as a file chosen in the Files app is.
+        let picked = FileManager.default.temporaryDirectory.appendingPathComponent("picked.m3u")
+        try Data("#EXTM3U\n#EXTINF:-1 group-title=\"Kids\",From a file\n\(list.replacingOccurrences(of: "list.m3u", with: "one.ts"))\n".utf8).write(to: picked)
+        try await library.add(kind: "m3u", name: "My file", config: ["path": PlaylistFile.keep(picked)], secret: nil)
+        try await until("the file", 20) { library.sources.first.flatMap { library.progress(of: $0) }?.phase == "ready" }
+        await say("file read, \(library.sources.first.flatMap { library.progress(of: $0) }?.summary.channels ?? 0) channels")
+        await library.remove(library.sources[0])
+        try await until("the first page", 5) { library.welcoming && library.sources.isEmpty }
+        try await library.add(kind: "m3u", name: "Test playlist", secret: ["url": list])
+        await show("import")
         var channels: [Channel] = []
-        try await until("the channels", 40) {
+        try await until("the channels", 60) {
             let page: Page<Channel>? = try? await Engine.call("library_channels", ["query": ["limit": 10]])
             channels = page?.items ?? []
-            return !channels.isEmpty && !Library.shared.imports.values.contains(where: \.running)
+            return !channels.isEmpty && !library.imports.values.contains(where: \.running) && !library.welcoming
         }
         await say("imported \(channels.count) channels")
+        await show("home")
         player.tab = .live
         await show("live")
-        NotificationCenter.default.post(name: openCategories, object: nil)
+        NotificationCenter.default.post(name: openCategories, object: "live")
         await show("categories")
-        NotificationCenter.default.post(name: openCategories, object: nil)
+        NotificationCenter.default.post(name: openCategories, object: "live")
         player.play(.channel(channels[0]), among: channels)
+        guard player.expanded else { throw EngineFailure(kind: "trial", message: "the channel did not open full screen") }
         try await until("the picture", 30) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 2 }
         let s = player.state
         await say("playing \(s?.videoWidth ?? 0)x\(s?.videoHeight ?? 0) decoder \(s?.hwdec ?? "software")")
-        await show("inline")
-        player.show(full: true)
         await show("full")
+        let before = player.state?.position ?? 0
+        player.show(full: false)
+        await show("small")
+        guard player.state?.phase == "playing", (player.state?.position ?? 0) > before + 3 else {
+            throw EngineFailure(kind: "trial", message: "the channel stopped when made small")
+        }
+        player.play(.channel(channels[0]), among: channels)
+        await show("large")
         player.show(full: false)
         player.tab = .movies
         await show("movies")
+        await filmCategories("movie")
         player.stop()
-        player.tab = .home
-        await show("home")
         let movies: Page<Movie> = try await Engine.call("library_movies", ["query": ["limit": 5]])
-        if let m = movies.items.first {
-            player.play(.movie(m.asTitle))
-            try await until("the film", 30) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 2 }
-            await show("film")
-            player.stop()
-        }
+        guard let m = movies.items.first else { throw EngineFailure(kind: "trial", message: "no films") }
+        player.play(.movie(m.asTitle))
+        try await until("the film", 30) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 2 }
+        player.seek(to: 60)
+        try await until("the film further on", 20) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 61 }
+        await show("film")
+        player.stop()
         player.tab = .series
         await show("series")
         player.tab = .settings
         await show("settings")
+        for (name, pane) in [("general", Pane.general), ("playback", .playback), ("guide", .guide), ("metadata", .metadata), ("privacy", .privacy),
+                             ("storage", .storage), ("groups", .groups), ("about", .about)] {
+            player.settingsPath = [pane]
+            await show(name)
+        }
+        player.settingsPath = [.general]
+        await prefs.set(["theme": "sand", "bufferProfile": "balanced"])
+        guard prefs.now?.theme == "sand", prefs.now?.bufferProfile == "balanced" else { throw EngineFailure(kind: "trial", message: "settings were not saved") }
+        await show("sand")
+        guard player.settingsPath == [.general] else { throw EngineFailure(kind: "trial", message: "a new theme left the page") }
+        player.tab = .movies
+        await show("sandmovies")
+        let backup: Backup = try await Engine.call("backup_create")
+        try await Engine.run("backup_restore", ["name": backup.name])
+        try await Engine.run("parental_set_pin", ["current": nil, "pin": "2580"])
+        try await Engine.run("parental_unlock", ["pin": "2580"])
+        try await Engine.run("parental_remove_pin", ["current": "2580"])
+        for command in ["storage_clear_cache", "storage_clear_images", "storage_compact", "search_rebuild", "progress_clear", "guide_sources_list"] {
+            try await Engine.run(command)
+        }
         await say("finished")
     }
 }

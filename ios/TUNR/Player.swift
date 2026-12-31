@@ -17,7 +17,15 @@ struct Playing: Equatable {
     }
 
     var live: Bool { kind == "channel" }
+    func isSame(as other: Playing?) -> Bool { kind == other?.kind && id == other?.id }
     func isChannel(_ id: Int) -> Bool { live && self.id == id }
+}
+
+/// How the playing goes. Apart from `Player` because it changes several times a
+/// second: only what shows it is drawn again, not the pages behind.
+@MainActor final class PlayerStatus: ObservableObject {
+    @Published fileprivate(set) var state: PlayerState?
+    @Published fileprivate(set) var failure: String?
 }
 
 /// The one player: what it plays, where its picture shows, and its commands.
@@ -27,22 +35,22 @@ struct Playing: Equatable {
     @Published var tab = Tab.home
     @Published var addingSource = false
     @Published private(set) var now: Playing?
-    @Published private(set) var state: PlayerState?
-    @Published private(set) var failure: String?
     /// The picture covers the screen.
     @Published private(set) var expanded = false
+
+    /// Where Settings is, kept when a new theme draws the pages again.
+    @Published var settingsPath: [Pane] = []
+
+    let status = PlayerStatus()
+    private(set) var state: PlayerState? { get { status.state } set { status.state = newValue } }
+    private(set) var failure: String? { get { status.failure } set { status.failure = newValue } }
 
     let surface = VideoSurface()
     private var attached = false
     private var around: [Channel] = []
-    /// Full screen only because the phone was turned: turning back leaves it.
-    private var turnedOpen = false
     private var savedAt = -1.0
     private var turn = 0
     private var listening: AnyCancellable?
-
-    /// The picture sits at the top of Live TV.
-    var inline: Bool { now?.live == true && !expanded && tab == .live }
 
     private init() {
         listening = Engine.events.sink { [weak self] event in
@@ -65,15 +73,20 @@ struct Playing: Equatable {
     }
 
     func play(_ item: Playing, among channels: [Channel] = [], version: Int? = nil, fromStart: Bool = false) {
+        if item.live, !channels.isEmpty { around = channels }
+        if item.isSame(as: now), failure == nil, version == nil, !fromStart {
+            // Already playing, small: only made large again.
+            expanded = true
+            return
+        }
         if let s = state { keepPlace(s, ended: false, force: true) }
         turn += 1
         let mine = turn
-        if item.live, !channels.isEmpty { around = channels }
         now = item
         state = nil
         failure = nil
         savedAt = -1
-        if !item.live { show(full: true) }
+        expanded = true
         Task {
             do {
                 try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -127,20 +140,7 @@ struct Playing: Equatable {
 
     /* ---------------------------------------------------------- full screen */
 
-    func show(full: Bool) {
-        turnedOpen = false
-        withAnimation(.snappy) { expanded = full }
-    }
-
-    func turned(wide: Bool) {
-        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
-        if wide, inline {
-            withAnimation(.snappy) { expanded = true }
-            turnedOpen = true
-        } else if !wide, turnedOpen {
-            show(full: false)
-        }
-    }
+    func show(full: Bool) { expanded = full }
 
     /* -------------------------------------------------------------- history */
 
@@ -213,19 +213,24 @@ final class VideoSurface: UIView {
     }
 }
 
-/// Brings the picture here for as long as this shows.
+/// Brings the picture here while this is where it shows.
 struct Picture: UIViewRepresentable {
+    let active: Bool
+
     func makeUIView(context: Context) -> UIView {
         let host = UIView()
         host.backgroundColor = .black
-        let surface = Player.shared.surface
-        surface.frame = host.bounds
-        surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        host.addSubview(surface)
+        host.clipsToBounds = true
         return host
     }
 
-    func updateUIView(_ host: UIView, context: Context) {}
+    func updateUIView(_ host: UIView, context: Context) {
+        let surface = Player.shared.surface
+        guard active, surface.superview !== host else { return }
+        surface.frame = host.bounds
+        surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host.addSubview(surface)
+    }
 }
 
 /* --------------------------------------------------------------- controls */
@@ -233,6 +238,7 @@ struct Picture: UIViewRepresentable {
 /// Spinner, or why it does not play.
 private struct PlayerNote: View {
     @EnvironmentObject private var player: Player
+    @ObservedObject private var status = Player.shared.status
 
     var body: some View {
         if let failure = player.failure {
@@ -249,53 +255,9 @@ private struct PlayerNote: View {
     }
 }
 
-/// The channel at the top of Live TV.
-struct InlinePlayer: View {
-    @EnvironmentObject private var player: Player
-    @State private var controls = true
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Picture()
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .overlay { Color.black.opacity(0.001).onTapGesture { withAnimation { controls.toggle() } } }
-                .overlay { PlayerNote() }
-                .overlay {
-                    if controls, player.failure == nil {
-                        if player.state?.busy == false {
-                            RoundButton(icon: player.state?.paused == true ? "play.fill" : "pause.fill", label: "Play or pause", size: 60) { player.togglePause() }
-                        }
-                    }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if controls {
-                        HStack(spacing: 10) {
-                            RoundButton(icon: "arrow.up.left.and.arrow.down.right", label: "Full screen") { player.show(full: true) }
-                            RoundButton(icon: "xmark", label: "Stop") { player.stop() }
-                        }
-                        .padding(10)
-                    }
-                }
-            HStack {
-                Text(player.now?.title ?? "").font(.headline).lineLimit(1)
-                Spacer()
-                if player.state?.phase == "playing" {
-                    Text("Live").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3).background(.red, in: Capsule())
-                }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            Divider()
-        }
-        .task(id: "\(controls) \(player.state?.phase ?? "")") {
-            guard controls, player.state?.phase == "playing" else { return }
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if !Task.isCancelled { withAnimation { controls = false } }
-        }
-    }
-}
-
 struct FullPlayer: View {
     @EnvironmentObject private var player: Player
+    @ObservedObject private var status = Player.shared.status
     @State private var controls = true
     @State private var choosing = false
     @State private var dragged: Double?
@@ -303,13 +265,14 @@ struct FullPlayer: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            Picture().ignoresSafeArea()
+            Picture(active: player.expanded).ignoresSafeArea()
             Color.black.opacity(controls ? 0.35 : 0.001).ignoresSafeArea()
                 .onTapGesture { withAnimation { controls.toggle() } }
                 .gesture(DragGesture(minimumDistance: 40).onEnded { if $0.translation.height > 90 { leave() } })
             PlayerNote()
             if controls { bars }
         }
+        .environment(\.colorScheme, .dark)
         .statusBarHidden(!controls)
         .persistentSystemOverlays(controls ? .automatic : .hidden)
         .task(id: "\(controls) \(player.state?.phase ?? "") \(dragged == nil) \(choosing)") {
@@ -332,6 +295,9 @@ struct FullPlayer: View {
                     if let s = player.now?.subtitle { Text(s).font(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
                 }
                 Spacer()
+                if player.now?.live == true, player.state?.phase == "playing" {
+                    Text("Live").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3).background(.red, in: Capsule())
+                }
                 if player.state?.capabilities.audioTracks == true || player.state?.capabilities.subtitles == true {
                     RoundButton(icon: "captions.bubble", label: "Audio and subtitles") { choosing = true }
                 }
@@ -388,6 +354,7 @@ struct FullPlayer: View {
 
 private struct TrackPicker: View {
     @EnvironmentObject private var player: Player
+    @ObservedObject private var status = Player.shared.status
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -415,7 +382,7 @@ private struct TrackPicker: View {
     private func choice(_ name: String, _ on: Bool, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             HStack {
-                Text(name).foregroundStyle(.white)
+                Text(name).foregroundStyle(.primary)
                 Spacer()
                 if on { Image(systemName: "checkmark").foregroundStyle(Color.gold) }
             }
@@ -424,16 +391,18 @@ private struct TrackPicker: View {
     }
 }
 
-/// What plays, small above the menu, on the pages that do not show it.
+/// What plays, small above the menu. Its place stays while the player is large,
+/// so nothing on the page moves when it comes back down.
 private struct MiniPlayer: ViewModifier {
     @EnvironmentObject private var player: Player
+    @ObservedObject private var status = Player.shared.status
     let tab: Tab
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom) {
-            if let now = player.now, !player.expanded, !player.inline, player.tab == tab {
+            if let now = player.now, player.tab == tab {
                 HStack(spacing: 12) {
-                    Picture().frame(width: 80, height: 45).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    Picture(active: !player.expanded).frame(width: 80, height: 45).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     VStack(alignment: .leading, spacing: 1) {
                         Text(now.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                         if let s = now.subtitle { Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
@@ -443,7 +412,7 @@ private struct MiniPlayer: ViewModifier {
                         .labelStyle(.iconOnly).frame(width: 40, height: 44)
                     Button("Stop", systemImage: "xmark") { player.stop() }.labelStyle(.iconOnly).frame(width: 40, height: 44)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .padding(8)
                 .contentShape(Rectangle())
                 .onTapGesture { player.show(full: true) }

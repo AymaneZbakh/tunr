@@ -1,36 +1,40 @@
 #!/bin/bash
-# Lets TUNR use itself on a simulated iPhone (ios/TUNR/Trial.swift) with a
+# Lets TUNR use itself on a simulated iPhone or iPad (ios/TUNR/Trial.swift) with a
 # made-up playlist served by this Mac, and keeps screenshots and the log.
-#   scripts/ios/simulator.sh TUNR.app OUT_DIR
+#   scripts/ios/simulator.sh TUNR.app OUT_DIR iPhone|iPad
 set -euo pipefail
-app=$1 out=$2
+app=$1 out=$2 device=$3
 mkdir -p "$out/www"
 # macOS has no `timeout`.
 limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
-phone=$(xcrun simctl list devices available -j | python3 -c '
-import json,sys
-d=[x for r,l in json.load(sys.stdin)["devices"].items() if "iOS" in r for x in l if x["name"].startswith("iPhone")]
+phone=$(xcrun simctl list devices available -j | device=$device python3 -c '
+import json,os,sys
+d=[x for r,l in json.load(sys.stdin)["devices"].items() if "iOS" in r for x in l if x["name"].startswith(os.environ["device"])]
 print(d[-1]["udid"])')
 xcrun simctl boot "$phone" &
 command -v ffmpeg > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg > /dev/null 2>&1
 ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=440 -t 90 -c:v libx264 -preset ultrafast -g 30 \
   -pix_fmt yuv420p -c:a aac -f mpegts "$out/www/one.ts"
 ffmpeg -v error -y -i "$out/www/one.ts" -c copy -movflags +faststart "$out/www/film.mp4"
+for i in $(seq 0 11); do
+  ffmpeg -v error -y -f lavfi -i "testsrc2=size=300x450,hue=h=$((i * 30))" -frames:v 1 "$out/www/poster$i.jpg"
+done
 python3 - "$out/www/list.m3u" <<'PY'
 import sys
 base = "http://127.0.0.1:8123/"
 rows = ["#EXTM3U"]
 for i, (group, name) in enumerate([("News", "City News"), ("News", "World 24"), ("Sport", "Sport One"), ("Sport", "Arena"), ("Music", "Music Live"), ("Nature", "Deep Ocean")]):
     rows += [f'#EXTINF:-1 group-title="{group}",{name}', f"{base}one.ts?c={i}"]
-for i, name in enumerate(["Harbour (2019)", "Lantern (2021)", "Orchard (2015)", "Voyage (2023)"]):
-    rows += [f'#EXTINF:-1 group-title="Movies",{name}', f"{base}film.mp4?m={i}"]
+names = [f"{a} {b}" for a in ["Quiet", "Golden", "Hidden", "Winter", "Paper", "Silver"] for b in ["Harbour", "Lantern", "Orchard", "Voyage", "Garden", "Signal", "Bridge", "Summit", "Mirror", "Island"]]
+for i, name in enumerate(names):
+    rows += [f'#EXTINF:-1 tvg-logo="{base}poster{i % 12}.jpg" group-title="{["Drama", "Comedy", "Action"][i % 3]}",{name} ({1990 + i % 35})', f"{base}film.mp4?m={i}"]
 for i in range(1, 4):
     rows += [f'#EXTINF:-1 group-title="Series",River Station S01E0{i}', f"{base}film.mp4?s={i}"]
 open(sys.argv[1], "w").write("\n".join(rows) + "\n")
 PY
 # Sends parts of a file when asked, as providers do (http.server does not).
 cat > "$out/server.py" <<'PY'
-import http.server, os, re, sys
+import http.server, os, re, sys, time
 class Files(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         path = self.translate_path(self.path)
@@ -51,9 +55,11 @@ class Files(http.server.SimpleHTTPRequestHandler):
         with open(path, "rb") as f:
             f.seek(start)
             left = end - start + 1
+            slow = path.endswith(".m3u")  # long enough to see its import
             try:
-                while left and (data := f.read(min(65536, left))):
+                while left and (data := f.read(min(size // 12 + 1 if slow else 65536, left))):
                     self.wfile.write(data)
+                    time.sleep(0.6 if slow else 0)
                     left -= len(data)
             except (BrokenPipeError, ConnectionResetError):
                 pass
@@ -71,12 +77,23 @@ SIMCTL_CHILD_TUNR_VAULT=memory SIMCTL_CHILD_TUNR_TRIAL_LIST=http://127.0.0.1:812
   limit 90 xcrun simctl launch --stdout="$out/stdout.log" --stderr="$out/stderr.log" "$phone" app.tunr.player || echo "launch did not answer"
 data=$(xcrun simctl get_app_container "$phone" app.tunr.player data)
 seen=0
-for _ in $(seq 240); do
+clips=0
+for _ in $(seq 700); do
   asked=$(cat "$data"/Documents/logs/* 2>/dev/null | grep -o 'test: shot [a-z]*' | sed 's/test: shot //' || true)
   count=$(printf '%s' "$asked" | grep -c . || true)
   if [ "$count" -gt "$seen" ]; then
     seen=$count
     limit 20 xcrun simctl io "$phone" screenshot "$out/$(printf %02d "$count")-$(printf '%s\n' "$asked" | tail -1).png" > /dev/null 2>&1 || echo "no screenshot"
+  fi
+  filmed=$(cat "$data"/Documents/logs/* 2>/dev/null | grep -o 'test: clip [a-z]*' | sed 's/test: clip //' || true)
+  if [ "$(printf '%s' "$filmed" | grep -c . || true)" -gt "$clips" ]; then
+    clips=$((clips + 1))
+    clip=$out/$(printf '%s\n' "$filmed" | tail -1)
+    xcrun simctl io "$phone" recordVideo --codec h264 --force "$clip.mp4" > /dev/null 2>&1 & filming=$!
+    sleep 7
+    kill -INT $filming; wait $filming || true
+    # Every picture of the menu's movements, side by side.
+    ffmpeg -v error -y -ss 1 -i "$clip.mp4" -vf "fps=12,scale=200:-1,tile=12x5" -frames:v 1 "$clip-frames.png" || true
   fi
   grep -qhE 'test: (finished|failed)' "$data"/Documents/logs/* 2>/dev/null && break
   sleep 0.5
@@ -84,6 +101,6 @@ done
 cp -R "$data/Documents/logs" "$out/logs" || true
 cp ~/Library/Logs/DiagnosticReports/*TUNR* "$out/" 2>/dev/null || true
 rm -f "$out"/www/one.ts "$out"/www/film.mp4
-cat "$out"/logs/* | tail -70
+cat "$out"/logs/* | tail -90
 tail -20 "$out/stderr.log" || true
 grep -qh 'test: finished' "$out"/logs/* && echo "The trial finished" || { echo "The trial did not finish"; exit 1; }

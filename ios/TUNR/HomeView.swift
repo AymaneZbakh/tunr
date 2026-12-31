@@ -40,8 +40,8 @@ struct HomeView: View {
             .background(Color.ground)
             .navigationTitle("Home")
             .navigationDestination(for: Title.self) { TitlePage(title: $0) }
-            .miniPlayer(on: .home)
         }
+        .miniPlayer(on: .home)
         .task(id: "\(library.revision) \(player.now == nil)") {
             guard let h: HomeContent = try? await Engine.call("home_view") else { return }
             let query: [String: Any] = ["query": ["limit": 20]]
@@ -55,11 +55,11 @@ struct HomeView: View {
         TabView {
             ForEach(items.prefix(6), id: \.id) { item in
                 NavigationLink(value: item.asTitle) {
-                    Color.white.opacity(0.06)
+                    Color.primary.opacity(0.06)
                         .overlay { Artwork(url: item.backdrop ?? item.poster, width: 500) }
                         .overlay { LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom) }
                         .overlay(alignment: .bottomLeading) {
-                            Text(item.title).font(.title2.bold()).lineLimit(2).padding(20).padding(.bottom, 22)
+                            Text(item.title).font(.title2.bold()).foregroundStyle(.white).lineLimit(2).padding(20).padding(.bottom, 22)
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                         .padding(.horizontal, 16)

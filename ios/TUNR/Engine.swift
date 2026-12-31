@@ -5,7 +5,7 @@ import UIKit
 struct EngineFailure: LocalizedError, Decodable {
     let kind: String
     let message: String
-    var errorDescription: String? { message }
+    var errorDescription: String? { message.replacingOccurrences(of: "invalid input: ", with: "") }
 }
 
 /// The way to TUNR's engine: commands by name, and the events it sends.

@@ -49,15 +49,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "TUNR-${{ matrix.for }}", path: out/TUNR.ipa, retention-days: 14 }
   try:
-    name: simulated iPhone
+    name: simulated ${{ matrix.device }}
     needs: build
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with: { name: TUNR-simulator, path: app }
-      - run: unzip -q app/TUNR.ipa -d app && bash scripts/ios/simulator.sh "$PWD/app/Payload/TUNR.app" "$PWD/sim"
+      - run: unzip -q app/TUNR.ipa -d app && bash scripts/ios/simulator.sh "$PWD/app/Payload/TUNR.app" "$PWD/sim" ${{ matrix.device }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: trial, path: sim, retention-days: 7 }
+        with: { name: "trial-${{ matrix.device }}", path: sim, retention-days: 7 }

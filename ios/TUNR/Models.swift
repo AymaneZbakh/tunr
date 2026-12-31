@@ -172,13 +172,56 @@ struct Playlist: Decodable, Identifiable {
     let lastSyncAt: Double?
     let syncStatus: String
     let syncError: String?
+    let name: String
+    let epgStatus: String
+    let epgError: String?
+    let epgOffsetMin: Int
+}
+
+/// JSON kept as it came, to be sent back whole.
+struct JSON: Decodable {
+    let any: Any
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { any = NSNull() }
+        else if let v = try? c.decode(Bool.self) { any = v }
+        else if let v = try? c.decode(Int.self) { any = v }
+        else if let v = try? c.decode(Double.self) { any = v }
+        else if let v = try? c.decode(String.self) { any = v }
+        else if let v = try? c.decode([JSON].self) { any = v.map(\.any) }
+        else { any = try c.decode([String: JSON].self).mapValues(\.any) }
+    }
 }
 
 struct Source: Decodable, Identifiable {
     let id: String
     let kind: String
     let name: String
+    let enabled: Bool
     let playlists: [Playlist]
+    let config: [String: Any]
+
+    private enum Keys: String, CodingKey { case id, kind, name, enabled, playlists, config }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = try c.decode(String.self, forKey: .kind)
+        name = try c.decode(String.self, forKey: .name)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        playlists = try c.decode([Playlist].self, forKey: .playlists)
+        config = try c.decode(JSON.self, forKey: .config).any as? [String: Any] ?? [:]
+    }
+
+    /// Where it comes from, without any login: a link may hold one.
+    var place: String {
+        if let server = config["server"] as? String {
+            let host = URLComponents(string: server.contains("://") ? server : "http://\(server)")?.host ?? "server"
+            return kind == "stalker" ? "Portal \(host)" : host
+        }
+        return config["path"] is String ? "Playlist file" : "Playlist link"
+    }
 }
 
 struct ImportSummary: Decodable {
@@ -187,13 +230,41 @@ struct ImportSummary: Decodable {
     let series: Int
 }
 
+struct ImportSection: Decodable {
+    let name: String
+    let state: String
+}
+
 struct ImportProgress: Decodable {
     let playlistId: String
     let phase: String
     let parsed: Int
     let summary: ImportSummary
     let message: String?
+    let bytes: Double
+    let totalBytes: Double?
+    let bytesPerSec: Double
+    let elapsedMs: Double
+    let sections: [ImportSection]
     var running: Bool { !["ready", "failed", "cancelled"].contains(phase) }
+
+    /// How far, 0 to 1 (as src/features/sources/importProgress.ts); nil when it cannot be told.
+    var fraction: Double? {
+        switch phase {
+        case "ready": return 1
+        case "queued", "connecting", "authenticating": return 0.02
+        case "finalizing": return 0.97
+        default: break
+        }
+        let download = totalBytes.flatMap { $0 > 0 ? min(1, bytes / $0) : nil }
+        var done = download
+        if !sections.isEmpty {
+            let over = Double(sections.filter { ["ready", "unchanged", "failed"].contains($0.state) }.count)
+            let part = sections.contains { $0.state == "loading" } ? download ?? 0.5 : 0
+            done = (over + part) / Double(sections.count)
+        }
+        return done.map { min(0.97, max(0.02, $0)) }
+    }
 }
 
 struct Track: Decodable, Identifiable {
@@ -235,11 +306,121 @@ struct PlaybackIssue: Decodable {
     let message: String
 }
 
+struct SubtitleStyle: Codable, Equatable {
+    var size: String
+    var color: String
+    var background: String
+    var raised: Bool
+    var json: [String: Any] { ["size": size, "color": color, "background": background, "raised": raised] }
+}
+
 struct Settings: Decodable {
+    let theme: String
+    let motion: String
     let hardwareDecoding: Bool
     let onlineMetadata: Bool
     let autoNextEpisode: Bool
     let backgroundRefresh: Bool
+    let refreshHours: Int
+    let bufferProfile: String
+    let deinterlace: String
+    let toneMapping: String
+    let dynamicPeak: Bool
+    let subtitleStyle: SubtitleStyle
+    let subtitlesAlways: Bool
+    let subtitleLanguage: String?
+    let preferredLanguage: String?
+    let preferredQuality: String
+}
+
+struct StorageInfo: Decodable {
+    let databaseBytes, reclaimableBytes, imageBytes: Double
+    let cacheEntries, channels, movies, series, episodes, programs, historyEntries, resumePoints: Int
+}
+
+struct Backup: Decodable, Identifiable {
+    let name: String
+    let bytes: Double
+    let createdAt: Double
+    let beforeRestore: Bool
+    var id: String { name }
+}
+
+struct ParentalStatus: Decodable {
+    let pinSet: Bool
+    let engaged: Bool
+}
+
+struct LockableCategory: Decodable, Identifiable {
+    let playlistId: String
+    let source: String
+    let kind: String
+    let sourceId: String
+    let name: String
+    let locked: Bool
+    var id: String { "\(playlistId)|\(kind)|\(sourceId)" }
+}
+
+struct PlaylistGroup: Decodable, Identifiable {
+    let playlistId: String
+    let source: String
+    let name: String
+    let kinds: [String]
+    let chosen: String?
+    var id: String { "\(playlistId)|\(name)" }
+}
+
+struct GuideSource: Decodable, Identifiable {
+    let id: Int
+    let name: String
+    let url: String
+    let enabled: Bool
+    let offsetMin: Int
+    let status: String
+    let error: String?
+    let programmes: Int?
+    let channels: Int?
+}
+
+struct GuideChannel: Decodable, Identifiable {
+    let epgChannel: String
+    let displayName: String?
+    let guide: String
+    var id: String { "\(guide)|\(epgChannel)" }
+}
+
+struct UnmatchedChannel: Decodable, Identifiable {
+    let channelId: Int
+    let name: String
+    let suggestion: GuideChannel?
+    var id: Int { channelId }
+}
+
+struct UnmatchedChannels: Decodable {
+    let total: Int
+    let guideChannels: Int
+    let items: [UnmatchedChannel]
+}
+
+struct MetadataSource: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let license: String
+    let attribution: String?
+    let homepage: String?
+    let unavailable: String?
+}
+
+struct Diagnostics: Decodable {
+    struct Playback: Decodable {
+        let available: Bool
+        let clientApi: String?
+        let error: String?
+    }
+    let appVersion: String
+    let schemaVersion: Int
+    let sqliteVersion: String
+    let playback: Playback
 }
 
 struct UpNext: Decodable {

@@ -1,9 +1,55 @@
 import ImageIO
 import SwiftUI
 
+/// The same themes as on Windows (src/themes.css).
+struct Theme: Identifiable {
+    let id: String
+    let name: String
+    let ground: Color
+    let surface: Color
+    let accent: Color
+    var light = false
+
+    static let all = [
+        Theme(id: "dark", name: "Dark", ground: rgb(11, 12, 16), surface: rgb(28, 30, 36), accent: rgb(201, 165, 106)),
+        Theme(id: "black", name: "Black", ground: rgb(0, 0, 0), surface: rgb(17, 17, 18), accent: rgb(201, 165, 106)),
+        Theme(id: "light", name: "White", ground: rgb(243, 242, 239), surface: rgb(255, 255, 255), accent: rgb(134, 94, 26), light: true),
+        Theme(id: "sand", name: "Sand", ground: rgb(240, 231, 214), surface: rgb(250, 244, 232), accent: rgb(150, 74, 32), light: true),
+        Theme(id: "forest", name: "Forest", ground: rgb(9, 19, 14), surface: rgb(20, 35, 27), accent: rgb(134, 201, 138)),
+        Theme(id: "ocean", name: "Ocean", ground: rgb(8, 16, 28), surface: rgb(18, 32, 50), accent: rgb(98, 182, 234)),
+        Theme(id: "violet", name: "Violet", ground: rgb(16, 12, 26), surface: rgb(33, 26, 50), accent: rgb(184, 156, 245)),
+        Theme(id: "ember", name: "Ember", ground: rgb(21, 11, 10), surface: rgb(41, 24, 22), accent: rgb(236, 122, 94)),
+    ]
+    static func named(_ id: String?) -> Theme { all.first { $0.id == id } ?? all[0] }
+    fileprivate(set) static var current = named(UserDefaults.standard.string(forKey: "theme"))
+
+    private static func rgb(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r / 255, green: g / 255, blue: b / 255) }
+}
+
+/// The theme and motion chosen in Settings, known before the library opens.
+@MainActor final class Look: ObservableObject {
+    static let shared = Look()
+    @Published private(set) var theme = Theme.current.id
+    @Published private var moves = UserDefaults.standard.string(forKey: "motion") ?? "full"
+
+    func use(theme: String, motion: String) {
+        UserDefaults.standard.set(theme, forKey: "theme")
+        UserDefaults.standard.set(motion, forKey: "motion")
+        Theme.current = .named(theme)
+        if self.theme != Theme.current.id { self.theme = Theme.current.id }
+        if moves != motion { moves = motion }
+    }
+
+    /// How things slide in and out; nil when they should not.
+    var motion: Animation? {
+        moves == "reduced" || (moves == "system" && UIAccessibility.isReduceMotionEnabled) ? nil : .easeInOut(duration: 0.26)
+    }
+}
+
 extension Color {
-    static let ground = Color(red: 11 / 255, green: 12 / 255, blue: 16 / 255)
-    static let gold = Color(red: 201 / 255, green: 165 / 255, blue: 106 / 255)
+    static var ground: Color { Theme.current.ground }
+    static var surface: Color { Theme.current.surface }
+    static var gold: Color { Theme.current.accent }
 }
 
 extension View {
@@ -12,15 +58,15 @@ extension View {
         if #available(iOS 26, *) {
             glassEffect(.regular, in: shape)
         } else {
-            background(.ultraThinMaterial, in: shape).overlay(shape.stroke(.white.opacity(0.12), lineWidth: 0.5))
+            background(.ultraThinMaterial, in: shape).overlay(shape.stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
         }
     }
 
     @ViewBuilder func mainButton() -> some View {
         if #available(iOS 26, *) {
-            buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(.black)
+            buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(Theme.current.light ? Color.white : Color.black)
         } else {
-            buttonStyle(.borderedProminent).controlSize(.large).foregroundStyle(.black)
+            buttonStyle(.borderedProminent).controlSize(.large).foregroundStyle(Theme.current.light ? Color.white : Color.black)
         }
     }
 
@@ -73,9 +119,19 @@ struct EmptyNote: View {
 /// A poster, still or logo from the engine's cache, made no larger than it shows.
 struct Artwork: View {
     let url: String?
-    var width: CGFloat = 200
-    var fit = false
+    let width: CGFloat
+    let fit: Bool
     @State private var image: UIImage?
+
+    init(url: String?, width: CGFloat = 200, fit: Bool = false) {
+        self.url = url
+        self.width = width
+        self.fit = fit
+        // One already read is there at once, not a moment after its place.
+        _image = State(initialValue: url.flatMap { Self.kept.object(forKey: Self.key($0, width)) })
+    }
+
+    private static func key(_ url: String, _ width: CGFloat) -> NSString { "\(Int(width * 3)) \(url)" as NSString }
 
     private static let kept: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
@@ -94,14 +150,17 @@ struct Artwork: View {
     }
 
     private func load() async {
-        image = nil
-        guard let url, !url.isEmpty else { return }
-        let pixels = Int(width * 3)
-        let key = "\(pixels) \(url)" as NSString
-        if let kept = Self.kept.object(forKey: key) {
-            image = kept
+        guard let url, !url.isEmpty else {
+            image = nil
             return
         }
+        let pixels = Int(width * 3)
+        let key = Self.key(url, width)
+        if let kept = Self.kept.object(forKey: key) {
+            if image !== kept { image = kept }
+            return
+        }
+        image = nil
         guard let data = await Engine.image(url), !Task.isCancelled else { return }
         let made = await Task.detached(priority: .utility) { Self.shrink(data, to: pixels) }.value
         guard let made, !Task.isCancelled else { return }
@@ -126,7 +185,7 @@ struct Poster: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Color.white.opacity(0.07)
+            Color.primary.opacity(0.07)
                 .aspectRatio(2 / 3, contentMode: .fit)
                 .overlay { Text(title.title).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(8) }
                 .overlay { Artwork(url: title.poster) }
@@ -137,7 +196,7 @@ struct Poster: View {
             Text(title.title).font(.footnote.weight(.medium)).lineLimit(1)
             Text(title.year.map(String.init) ?? " ").font(.caption2).foregroundStyle(.secondary)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.primary)
         .accessibilityElement(children: .combine)
     }
 }
