@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TUNR",
+  "version": "0.1.0",
+  "identifier": "app.tunr.player",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "TUNR",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 900,
+        "minHeight": 600,
+        "backgroundColor": [11, 12, 16, 255],
+        "theme": "Dark",
+        "decorations": false,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: asset: http://asset.localhost img: http://img.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "resources": {
+      "vendor/mpv/libmpv-2.dll": "libmpv-2.dll",
+      "vendor/mpv/libgcc_s_seh-1.dll": "libgcc_s_seh-1.dll",
+      "vendor/mpv/libwinpthread-1.dll": "libwinpthread-1.dll",
+      "vendor/mpv/libstdc++-6.dll": "libstdc++-6.dll",
+      "vendor/mpv/libshaderc_shared.dll": "libshaderc_shared.dll",
+      "vendor/mpv/libspirv-cross-c-shared.dll": "libspirv-cross-c-shared.dll",
+      "vendor/mpv/vulkan-1.dll": "vulkan-1.dll",
+      "licenses/THIRD-PARTY-NOTICES.md": "licenses/THIRD-PARTY-NOTICES.md",
+      "licenses/LGPL-2.1.txt": "licenses/LGPL-2.1.txt",
+      "licenses/libmpv-build.md": "licenses/libmpv-build.md",
+      "licenses/ffmpeg-http-unknown-length-eof.patch": "licenses/ffmpeg-http-unknown-length-eof.patch"
+    }
+  }
+}

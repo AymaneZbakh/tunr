@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE tv SYSTEM "xmltv.dtd">
+<!-- Test fixture in the shape real XMLTV grabbers produce (tv_grab_*, WebGrab+Plus):
+     several display names, icons, zone offsets, xmltv_ns episode numbers,
+     credits, ratings, sub-titles and a programme without a stop time. -->
+<tv source-info-name="fixture" generator-info-name="WebGrab+Plus/w MDB &amp; REX Postprocess -- version V5.1">
+  <channel id="Alpha.fr">
+    <display-name lang="fr">Alpha</display-name>
+    <display-name lang="en">Alpha HD</display-name>
+    <icon src="https://img.example/alpha.png" />
+    <url>https://alpha.example</url>
+  </channel>
+  <channel id="beta.uk">
+    <display-name>Beta One</display-name>
+  </channel>
+  <channel id="gamma.us">
+    <display-name>Gamma &#x26; Friends</display-name>
+    <icon src="http://img.example/gamma.png"/>
+  </channel>
+  <programme start="20250310060000 +0100" stop="20250310070000 +0100" channel="Alpha.fr">
+    <title lang="fr">Le Journal du matin</title>
+    <title lang="en">Morning News</title>
+    <sub-title lang="fr">Édition spéciale</sub-title>
+    <desc lang="fr">Toute l'actualité, la météo et les sports.</desc>
+    <credits><presenter>Présentateur</presenter></credits>
+    <date>20250310</date>
+    <category lang="fr">Information</category>
+    <category lang="en">News</category>
+    <episode-num system="xmltv_ns">.9.</episode-num>
+    <video><quality>HDTV</quality></video>
+    <rating system="CSA"><value>-10</value></rating>
+  </programme>
+  <programme start="20250310070000 +0100" channel="Alpha.fr">
+    <title>Série du matin</title>
+    <episode-num system="xmltv_ns">2.4.0/1</episode-num>
+    <episode-num system="onscreen">S3E5</episode-num>
+    <icon src="https://img.example/serie.jpg"/>
+    <previously-shown/>
+  </programme>
+  <programme start="20250310083000 +0100" stop="20250310100000 +0100" channel="Alpha.fr">
+    <title>Magazine</title>
+    <desc><![CDATA[Reportages & <portraits>]]></desc>
+  </programme>
+  <programme start="20250310050000 -0500" stop="20250310060000 -0500" channel="beta.uk">
+    <title>Late Show</title>
+  </programme>
+  <programme start="20250310100000" stop="20250310110000" channel="beta.uk">
+    <title>No zone given</title>
+  </programme>
+  <programme start="20250310100000 +0000" stop="20250310093000 +0000" channel="beta.uk">
+    <title>Ends before it starts</title>
+  </programme>
+  <programme start="20250310120000 +0000" stop="20250310130000 +0000" channel="gamma.us">
+    <title>Unwanted channel</title>
+  </programme>
+  <programme start="20250310130000 +0000" stop="20250310140000 +0000" channel="beta.uk" />
+</tv>

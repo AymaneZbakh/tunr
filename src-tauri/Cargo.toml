@@ -1,0 +1,78 @@
+[package]
+name = "tunr"
+version = "0.1.0"
+description = "TUNR - IPTV desktop player"
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+# Distinct lib name avoids a Windows name clash between the lib and the bin.
+name = "tunr_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# `bundled` compiles SQLite (with FTS5) into the binary: no system SQLite dependency.
+rusqlite = { version = "0.37", features = ["bundled"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+regex = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "net", "io-util"] }
+bytes = "1"
+tokio-util = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "deflate"] }
+keyring = { version = "3", features = ["windows-native"] }
+libloading = "0.8"
+ts-rs = { version = "11", features = ["serde-json-impl"] }
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
+# Guide (XMLTV) import: streaming XML reader and gunzip for .xml.gz feeds.
+# Both are already in the dependency tree through Tauri.
+quick-xml = "0.42"
+flate2 = "1"
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_Controls_Dialogs",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Security",
+  "Win32_Security_Credentials",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Power",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_System_Time",
+  "Win32_Storage_FileSystem",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+
+# `tauri dev` builds: dependencies (SQLite, JSON, HTTP, TLS) are compiled with
+# full optimization once and cached; TUNR's own code keeps fast rebuilds with
+# light optimization. Without this, dev imports and queries run several times
+# slower than the installed app.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

@@ -1,0 +1,201 @@
+/* The themes. Each is four colours (background, surface, text, accent: called
+   "gold" everywhere, after the first theme's) and what the rest is mixed with.
+   src/lib/theme.ts puts the chosen one on <html data-theme>; the same
+   attribute on any element shows it there (Settings' previews). */
+
+:root,
+[data-theme="dark"] {
+  --rgb-bg: 11 12 16;
+  --rgb-surface: 28 30 36;
+  --rgb-glass: 24 26 31;
+  --rgb-ink: 237 234 227;
+  --rgb-gold: 201 165 106;
+  --accent-dark: 201 165 106;
+  --scheme: dark;
+  --rgb-shine: 237 234 227;
+  --shade: 1;
+  --glass-min: 0;
+  --ink-2: 74%;
+  --ink-3: 54%;
+  --ink-4: 36%;
+  --line: 0.075;
+  --line-2: 0.13;
+  --color-danger: rgb(232 150 130);
+}
+
+[data-theme="black"] {
+  --rgb-bg: 0 0 0;
+  --rgb-surface: 17 17 18;
+  --rgb-glass: 17 17 18;
+  --rgb-ink: 240 238 233;
+  --rgb-gold: 201 165 106;
+  --accent-dark: 201 165 106;
+  --scheme: dark;
+  --rgb-shine: 240 238 233;
+  --shade: 1;
+  --glass-min: 0;
+  --ink-2: 74%;
+  --ink-3: 54%;
+  --ink-4: 36%;
+  --line: 0.075;
+  --line-2: 0.13;
+  --color-danger: rgb(232 150 130);
+}
+
+[data-theme="light"] {
+  --rgb-bg: 243 242 239;
+  --rgb-surface: 255 255 255;
+  --rgb-glass: 255 255 255;
+  --rgb-ink: 29 30 34;
+  --rgb-gold: 134 94 26;
+  --accent-dark: 201 165 106;
+  --scheme: light;
+  --rgb-shine: 255 255 255;
+  --shade: 0.28;
+  --glass-min: 0.97;
+  --ink-2: 82%;
+  --ink-3: 70%;
+  --ink-4: 56%;
+  --line: 0.11;
+  --line-2: 0.19;
+  --color-danger: rgb(176 52 32);
+}
+
+[data-theme="sand"] {
+  --rgb-bg: 240 231 214;
+  --rgb-surface: 250 244 232;
+  --rgb-glass: 250 244 232;
+  --rgb-ink: 54 42 29;
+  --rgb-gold: 150 74 32;
+  --accent-dark: 222 150 104;
+  --scheme: light;
+  --rgb-shine: 255 255 255;
+  --shade: 0.28;
+  --glass-min: 0.97;
+  --ink-2: 82%;
+  --ink-3: 70%;
+  --ink-4: 56%;
+  --line: 0.11;
+  --line-2: 0.19;
+  --color-danger: rgb(176 52 32);
+}
+
+[data-theme="forest"] {
+  --rgb-bg: 9 19 14;
+  --rgb-surface: 20 35 27;
+  --rgb-glass: 20 35 27;
+  --rgb-ink: 228 238 227;
+  --rgb-gold: 134 201 138;
+  --accent-dark: 134 201 138;
+  --scheme: dark;
+  --rgb-shine: 228 238 227;
+  --shade: 1;
+  --glass-min: 0;
+  --ink-2: 74%;
+  --ink-3: 54%;
+  --ink-4: 36%;
+  --line: 0.075;
+  --line-2: 0.13;
+  --color-danger: rgb(232 150 130);
+}
+
+[data-theme="ocean"] {
+  --rgb-bg: 8 16 28;
+  --rgb-surface: 18 32 50;
+  --rgb-glass: 18 32 50;
+  --rgb-ink: 226 236 245;
+  --rgb-gold: 98 182 234;
+  --accent-dark: 98 182 234;
+  --scheme: dark;
+  --rgb-shine: 226 236 245;
+  --shade: 1;
+  --glass-min: 0;
+  --ink-2: 74%;
+  --ink-3: 54%;
+  --ink-4: 36%;
+  --line: 0.075;
+  --line-2: 0.13;
+  --color-danger: rgb(232 150 130);
+}
+
+[data-theme="violet"] {
+  --rgb-bg: 16 12 26;
+  --rgb-surface: 33 26 50;
+  --rgb-glass: 33 26 50;
+  --rgb-ink: 236 231 246;
+  --rgb-gold: 184 156 245;
+  --accent-dark: 184 156 245;
+  --scheme: dark;
+  --rgb-shine: 236 231 246;
+  --shade: 1;
+  --glass-min: 0;
+  --ink-2: 74%;
+  --ink-3: 54%;
+  --ink-4: 36%;
+  --line: 0.075;
+  --line-2: 0.13;
+  --color-danger: rgb(232 150 130);
+}
+
+[data-theme="ember"] {
+  --rgb-bg: 21 11 10;
+  --rgb-surface: 41 24 22;
+  --rgb-glass: 41 24 22;
+  --rgb-ink: 244 232 227;
+  --rgb-gold: 236 122 94;
+  --accent-dark: 236 122 94;
+  --scheme: dark;
+  --rgb-shine: 244 232 227;
+  --shade: 1;
+  --glass-min: 0;
+  --ink-2: 74%;
+  --ink-3: 54%;
+  --ink-4: 36%;
+  --line: 0.075;
+  --line-2: 0.13;
+  --color-danger: rgb(232 150 130);
+}
+
+/* On a picture or the video, everything stays light on dark whatever the theme. */
+.on-picture {
+  --rgb-bg: 11 12 16;
+  --rgb-surface: 28 30 36;
+  --rgb-glass: 24 26 31;
+  --rgb-ink: 237 234 227;
+  --rgb-gold: var(--accent-dark);
+  --scheme: dark;
+  --rgb-shine: 237 234 227;
+  --shade: 1;
+  --glass-min: 0;
+  --ink-2: 74%;
+  --ink-3: 54%;
+  --ink-4: 36%;
+  --line: 0.075;
+  --line-2: 0.13;
+  --color-danger: rgb(232 150 130);
+  color: rgb(237 234 227);
+  color-scheme: dark;
+}
+
+:root,
+[data-theme],
+.on-picture {
+  --color-bg: rgb(var(--rgb-bg));
+  --color-surface: rgb(var(--rgb-surface));
+  --color-ink: rgb(var(--rgb-ink));
+  --color-gold: rgb(var(--rgb-gold));
+  --color-bg-2: color-mix(in oklab, var(--color-bg) 55%, var(--color-surface));
+  --color-surface-2: color-mix(in oklab, var(--color-surface) 92%, var(--color-ink));
+  --color-surface-3: color-mix(in oklab, var(--color-surface) 86%, var(--color-ink));
+  --color-ink-2: color-mix(in oklab, var(--color-ink) var(--ink-2), var(--color-bg));
+  --color-ink-3: color-mix(in oklab, var(--color-ink) var(--ink-3), var(--color-bg));
+  --color-ink-4: color-mix(in oklab, var(--color-ink) var(--ink-4), var(--color-bg));
+  --color-line: rgb(var(--rgb-ink) / var(--line));
+  --color-line-2: rgb(var(--rgb-ink) / var(--line-2));
+  --color-gold-2: color-mix(in oklab, var(--color-gold) 82%, var(--color-ink));
+  --color-gold-soft: rgb(var(--rgb-gold) / 0.13);
+  --color-gold-line: rgb(var(--rgb-gold) / 0.42);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / calc(0.35 * var(--shade))), 0 4px 14px -6px rgb(0 0 0 / calc(0.5 * var(--shade)));
+  --shadow-2: 0 2px 6px rgb(0 0 0 / calc(0.3 * var(--shade))), 0 16px 36px -14px rgb(0 0 0 / calc(0.65 * var(--shade)));
+  --shadow-3: 0 4px 10px rgb(0 0 0 / calc(0.3 * var(--shade))), 0 30px 70px -20px rgb(0 0 0 / calc(0.75 * var(--shade)));
+}

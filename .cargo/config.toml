@@ -1,0 +1,7 @@
+# ts-rs writes generated TypeScript bindings straight into the frontend.
+# Lives at the repo root so Cargo finds it from both the root and src-tauri/.
+[env]
+TS_RS_EXPORT_DIR = { value = "src/bindings", relative = true }
+# rustc overflows its default stack on the import pipeline's nested async
+# types (STATUS_ACCESS_VIOLATION on Windows); give it 64 MiB.
+RUST_MIN_STACK = "67108864"

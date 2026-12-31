@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 14 380 146" role="img" aria-label="TUNR"><style>
+.l{opacity:0;transform:translateY(10px);animation:l .5s cubic-bezier(.2,.8,.2,1) forwards}
+.b{transform:scaleX(0);transform-origin:4px 72px;animation:b .6s .45s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes l{to{opacity:1;transform:none}}@keyframes b{to{transform:none}}
+@media (prefers-reduced-motion:reduce){.l,.b{animation:none;opacity:1;transform:none}}
+</style><path class="l" style="animation-delay:0ms" d="M20 14H44V114A22 22 0 0 0 66 136H78V160H66A46 46 0 0 1 20 114Z" fill="#EDEAE3"/><path class="l" style="animation-delay:70ms" d="M100 60H124V114A22 22 0 0 0 168 114V60H192V160H168V154.4A46 46 0 0 1 100 114Z" fill="#EDEAE3"/><path class="l" style="animation-delay:140ms" d="M210 60H234V65.6A46 46 0 0 1 302 106V160H278V106A22 22 0 0 0 234 106V160H210Z" fill="#EDEAE3"/><path class="l" style="animation-delay:210ms" d="M320 60H344V65.6A46 46 0 0 1 366 60H384V84H366A22 22 0 0 0 344 106V160H320Z" fill="#EDEAE3"/><path class="b" d="M4 60H78V84H4Z" fill="#C9A56A"/></svg>

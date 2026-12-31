@@ -1,0 +1,47 @@
+{
+  "night": {
+    "name": "Night",
+    "hex": "#0B0C10",
+    "rgb": [
+      11,
+      12,
+      16
+    ]
+  },
+  "graphite": {
+    "name": "Graphite",
+    "hex": "#1C1E24",
+    "rgb": [
+      28,
+      30,
+      36
+    ]
+  },
+  "bone": {
+    "name": "Bone",
+    "hex": "#EDEAE3",
+    "rgb": [
+      237,
+      234,
+      227
+    ]
+  },
+  "gold": {
+    "name": "Gold",
+    "hex": "#C9A56A",
+    "rgb": [
+      201,
+      165,
+      106
+    ]
+  },
+  "deep-gold": {
+    "name": "Deep gold",
+    "hex": "#7D6846",
+    "rgb": [
+      125,
+      104,
+      70
+    ]
+  }
+}

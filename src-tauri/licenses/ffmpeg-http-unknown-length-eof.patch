@@ -1,0 +1,31 @@
+diff --git a/libavformat/http.c b/libavformat/http.c
+index 04ed992..8081014 100644
+--- a/libavformat/http.c
++++ b/libavformat/http.c
+@@ -1970,8 +1970,11 @@ static int http_read_stream(URLContext *h, uint8_t *buf, int size)
+     if (s->end_of_resource)
+         return AVERROR_EOF;
+ 
+-    if (!s->hd)
+-        return s->off < requested_end(s) ? AVERROR(EIO) : AVERROR_EOF;
++    if (!s->hd) {
++        uint64_t file_end = requested_end(s);
++        return file_end != UINT64_MAX && s->off < file_end
++               ? AVERROR(EIO) : AVERROR_EOF;
++    }
+ 
+     if (s->end_chunked_post && !s->end_header) {
+         err = http_read_header(h);
+@@ -1989,7 +1992,11 @@ retry:
+     while (read_ret < 0) {
+         uint64_t target = h->is_streamed ? 0 : s->off;
+         uint64_t file_end = requested_end(s);
+-        bool is_premature = file_end > 0 && s->off < file_end;
++        /* Unknown length: a clean close is EOF. A transport error still
++         * means bytes are missing, so reconnect can recover them. */
++        bool is_premature = file_end > 0 && s->off < file_end &&
++                            (file_end != UINT64_MAX ||
++                             read_ret != AVERROR_EOF);
+ 
+         if (read_ret == AVERROR_EXIT)
+             break;

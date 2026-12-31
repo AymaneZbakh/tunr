@@ -1,0 +1,30 @@
+node_modules/
+dist/
+*.log
+src-tauri/target/
+src-tauri/gen/
+# libmpv binary is fetched by `npm run fetch:libmpv` (~120 MB)
+src-tauri/vendor/mpv/
+.DS_Store
+*.tsbuildinfo
+# ts-rs default export dir (bindings belong in src/bindings)
+src-tauri/bindings/
+
+# Stage 03 provider adapters, parked while Stage 02 lands
+.stage03-parked/
+.claude/
+
+# The packed-up copy of branding/
+TUNR-brand-pack.zip
+
+# Secrets never belong in the repository
+.env
+.env.*
+!.env.example
+
+# Finished releases (npm run release)
+/release/
+# Signing keys never belong in the repository
+*.key
+# What a failed app test saw
+/app-tests/results/
