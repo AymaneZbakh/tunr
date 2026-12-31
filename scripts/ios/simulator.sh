@@ -12,7 +12,10 @@ import json,os,sys
 d=[x for r,l in json.load(sys.stdin)["devices"].items() if "iOS" in r for x in l if x["name"].startswith(os.environ["device"])]
 print(d[-1]["udid"])')
 xcrun simctl boot "$phone" &
-command -v ffmpeg > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg > /dev/null 2>&1
+for _ in 1 2 3; do
+  command -v ffmpeg > /dev/null && break
+  HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg > "$out/brew.log" 2>&1 || { tail -5 "$out/brew.log"; sleep 5; }
+done
 ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=440 -t 90 -c:v libx264 -preset ultrafast -g 30 \
   -pix_fmt yuv420p -c:a aac -f mpegts "$out/www/one.ts"
 ffmpeg -v error -y -i "$out/www/one.ts" -c copy -movflags +faststart "$out/www/film.mp4"
@@ -72,6 +75,9 @@ trap 'kill $server 2>/dev/null || true' EXIT
 limit 240 xcrun simctl bootstatus "$phone" -b > /dev/null
 codesign -f -s - "$app/Frameworks/libmpv.framework"
 codesign -f -s - "$app"
+# The first picture takes long: not one of the trial's.
+limit 60 xcrun simctl io "$phone" screenshot "$out/first.png" > /dev/null 2>&1 || true
+rm -f "$out/first.png"
 limit 120 xcrun simctl install "$phone" "$app"
 SIMCTL_CHILD_TUNR_VAULT=memory SIMCTL_CHILD_TUNR_TRIAL_LIST=http://127.0.0.1:8123/list.m3u \
   limit 90 xcrun simctl launch --stdout="$out/stdout.log" --stderr="$out/stderr.log" "$phone" app.tunr.player || echo "launch did not answer"

@@ -484,7 +484,7 @@ private struct GuideSettings: View {
             ForEach(guides) { guide($0) }
             Section {
                 TextField("Name (optional)", text: $name)
-                TextField("https://example.com/guide.xml.gz", text: $address)
+                TextField("Address", text: $address, prompt: Text(verbatim: "https://example.com/guide.xml.gz"))
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Add guide") {
                     run("guide_source_add", ["name": name, "url": address.trimmingCharacters(in: .whitespaces)]) {

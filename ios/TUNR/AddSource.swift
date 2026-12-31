@@ -120,7 +120,7 @@ struct SourceForm: View {
             }
             if kind == .file { fileButton }
             if kind != .file {
-                TextField(kind == .link ? "https://example.com/list.m3u" : "http://server.example:8080", text: $address)
+                TextField("Address", text: $address, prompt: Text(verbatim: kind == .link ? "https://example.com/list.m3u" : "http://server.example:8080"))
                     .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().field()
             }
             if kind == .login {
@@ -314,4 +314,4 @@ struct ImportCard: View {
     }
 }
 
-func bytesText(_ n: Double) -> String { Int64(n).formatted(.byteCount(style: .file)) }
+func bytesText(_ n: Double) -> String { Int64(n).formatted(.byteCount(style: .file, spellsOutZero: false)) }

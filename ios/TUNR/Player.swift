@@ -181,23 +181,28 @@ final class VideoLayer: CAMetalLayer {
 }
 
 /// The view the engine draws into. There is one, moved to where it shows.
-/// Its picture is always 16:9 and as large as the screen allows, so that
-/// turning the phone only scales it.
+/// Its picture is always 16:9 and as large as the screen allows, and is only
+/// scaled to fit. The engine takes its size from the layer's own bounds when it
+/// starts: those of the small player would stay when made large.
 final class VideoSurface: UIView {
     private let video = VideoLayer()
+    private let size: CGSize
 
     var pointer: Int { Int(bitPattern: Unmanaged.passUnretained(video).toOpaque()) }
 
     init() {
+        let screen = UIScreen.main.nativeBounds
+        let height = min(min(screen.width, screen.height), max(screen.width, screen.height) * 9 / 16)
+        size = CGSize(width: (height * 16 / 9).rounded(), height: height.rounded())
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
         backgroundColor = .black
         clipsToBounds = true
         isUserInteractionEnabled = false
         video.framebufferOnly = true
         video.isOpaque = true
-        let screen = UIScreen.main.nativeBounds
-        let height = min(min(screen.width, screen.height), max(screen.width, screen.height) * 9 / 16)
-        video.drawableSize = CGSize(width: (height * 16 / 9).rounded(), height: height.rounded())
+        video.contentsScale = 1
+        video.bounds = CGRect(origin: .zero, size: size)
+        video.drawableSize = size
         layer.addSublayer(video)
     }
 
@@ -208,7 +213,8 @@ final class VideoSurface: UIView {
         let width = min(bounds.width, bounds.height * 16 / 9)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        video.frame = CGRect(x: (bounds.width - width) / 2, y: (bounds.height - width * 9 / 16) / 2, width: width, height: width * 9 / 16)
+        video.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        video.setAffineTransform(CGAffineTransform(scaleX: max(width, 1) / size.width, y: max(width, 1) * 9 / 16 / size.height))
         CATransaction.commit()
     }
 }

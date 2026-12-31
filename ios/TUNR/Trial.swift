@@ -99,6 +99,8 @@ import SwiftUI
         player.seek(to: 60)
         try await until("the film further on", 20) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 61 }
         await show("film")
+        player.show(full: false)
+        await show("filmsmall")
         player.stop()
         player.tab = .series
         await show("series")
