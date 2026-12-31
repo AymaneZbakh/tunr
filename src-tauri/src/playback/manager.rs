@@ -337,6 +337,7 @@ impl PlaybackManager {
             *self.overlay_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
         if !on && focus {
+            #[cfg(desktop)]
             let _ = main.unminimize();
             let _ = main.show();
             let _ = main.set_focus();
@@ -827,7 +828,10 @@ impl PlaybackManager {
         *self.last_rect.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         if let Some(main) = app.get_webview_window(MAIN_LABEL) {
             if main.is_fullscreen().unwrap_or(false) {
+                #[cfg(desktop)]
                 let _ = main.set_fullscreen(false);
+                #[cfg(mobile)]
+                let _ = main;
             }
         }
     }

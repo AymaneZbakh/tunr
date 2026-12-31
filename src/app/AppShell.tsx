@@ -20,6 +20,7 @@ import { ImportCard } from "@/features/sources/ImportCard";
 import { CastBar } from "@/features/player/CastBar";
 import { NowPlaying, usePlaybackEvents } from "@/features/player/NowPlaying";
 import { playerCover, usePlayerStore } from "@/features/player/playerStore";
+import { TouchBar } from "@/features/player/TouchBar";
 import { SeriesPage } from "@/features/series/SeriesPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { SourceDialog } from "@/features/sources/SourceDialog";
@@ -177,6 +178,7 @@ export function AppShell() {
         </div>
       </div>
       <CastBar />
+      <TouchBar />
       <SourceDialog />
       <ImportCard />
       <ReminderNotices />

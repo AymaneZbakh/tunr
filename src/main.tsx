@@ -11,6 +11,7 @@ import { PlayerOverlay } from "@/features/player/PlayerOverlay";
 import { installDesktopShell } from "@/lib/desktopShell";
 import { call, isTauri } from "@/lib/ipc";
 import { applyMotion } from "@/lib/motion";
+import { fitSmallScreen } from "@/lib/platform";
 import { applyTheme, startTheme } from "@/lib/theme";
 import { queryClient } from "@/lib/queryClient";
 
@@ -21,6 +22,7 @@ if (!root) throw new Error("#root element missing from index.html");
 const isOverlay = new URLSearchParams(window.location.search).has("overlay");
 
 installDesktopShell();
+fitSmallScreen();
 startTheme(isOverlay);
 
 // Resolve motion before first paint (default until saved settings load).

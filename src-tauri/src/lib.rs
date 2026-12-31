@@ -63,6 +63,10 @@ fn startup(app: &AppHandle, log: &mut Option<tracing_appender::non_blocking::Wor
     }
     let log_dir = match &dev_dir {
         Some(d) => d.join("logs"),
+        // Where the Files app shows it: there is no other way to a log on a phone.
+        None if cfg!(target_os = "ios") => {
+            app.path().document_dir().map_err(|e| AppError::Internal(format!("documents dir: {e}")))?.join("logs")
+        }
         None => app.path().app_log_dir().map_err(|e| AppError::Internal(format!("app log dir: {e}")))?,
     };
     // Subtitles added to what played last time are of no use now.

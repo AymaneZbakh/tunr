@@ -164,6 +164,12 @@ impl MpvEngine {
             set("hwdec", if opts.hardware_decoding { "auto-safe" } else { "no" })?;
             // Network: verify TLS certificates, bounded waits and buffers.
             set("tls-verify", "yes")?;
+            // libmpv's TLS on iOS cannot see the system's certificates: the app
+            // carries them. Without the file every https stream is refused.
+            #[cfg(target_os = "ios")]
+            if let Some(ca) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("cacert.pem"))) {
+                set("tls-ca-file", &ca.to_string_lossy())?;
+            }
             set("network-timeout", "20")?;
             set("demuxer-max-bytes", "96MiB")?;
             set("demuxer-max-back-bytes", "32MiB")?;
@@ -172,7 +178,13 @@ impl MpvEngine {
             if let Some(wid) = opts.wid {
                 set("wid", &wid.to_string())?;
                 set("vo", "gpu-next")?;
-                set("gpu-api", "d3d11")?;
+                if cfg!(target_os = "ios") {
+                    // Vulkan calls, carried out by Metal.
+                    set("gpu-api", "vulkan")?;
+                    set("gpu-context", "moltenvk")?;
+                } else {
+                    set("gpu-api", "d3d11")?;
+                }
                 set("force-window", "yes")?;
             }
             for (k, v) in &opts.extra {

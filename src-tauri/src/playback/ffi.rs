@@ -117,7 +117,11 @@ pub unsafe fn cstr_to_string(p: *const c_char) -> Option<String> {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub const LIBRARY_NAME: &str = "libmpv-2.dll";
+/// Inside the app, where iOS wants libraries.
+#[cfg(target_os = "ios")]
+pub const LIBRARY_NAME: &str = "Frameworks/libmpv.framework/libmpv";
 
 /// Places libmpv is looked for, in order.
 pub fn candidate_paths() -> Vec<PathBuf> {

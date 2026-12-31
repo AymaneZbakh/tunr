@@ -1,6 +1,7 @@
 import { useEffect, type RefObject } from "react";
 
 import { call } from "@/lib/ipc";
+import { pixelScale } from "@/lib/platform";
 
 /**
  * How many mounted players currently own the video. When one hands it to
@@ -75,7 +76,7 @@ export function useVideoSurface(ref: RefObject<HTMLElement | null>, enabled: boo
     const measure = () => {
       const r = el.getBoundingClientRect();
       const covered = isCovered(r);
-      const dpr = window.devicePixelRatio;
+      const dpr = pixelScale();
       const rect = covered || r.width < 2 || r.height < 2 ? null : { x: r.left * dpr, y: r.top * dpr, width: r.width * dpr, height: r.height * dpr };
       const key = JSON.stringify(rect);
       // An unchanged box is still re-sent now and then: the backend may have

@@ -1,0 +1,62 @@
+# Builds TUNR for iPhone and iPad on a Mac: an unsigned app, signed when it is
+# installed (Sideloadly). No secrets are needed or used.
+name: iOS
+on:
+  push:
+    branches: [ios]
+    paths-ignore: ["docs/**", "**.md"]
+permissions:
+  contents: read
+concurrency:
+  group: ios
+  cancel-in-progress: true
+jobs:
+  device:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      # A test build: ready sooner, a little larger.
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - name: Rust for iOS
+        run: rustup toolchain install stable --profile minimal --target aarch64-apple-ios && rustup default stable
+      - uses: actions/cache@v4
+        id: mpv
+        with:
+          path: ios-libs
+          key: libmpv-iphoneos-${{ hashFiles('scripts/ios/libmpv.sh', 'scripts/ios/libraries.txt') }}
+      - name: libmpv
+        if: steps.mpv.outputs.cache-hit != 'true'
+        run: bash scripts/ios/libmpv.sh iphoneos ios-libs
+      - uses: actions/cache/save@v4
+        if: steps.mpv.outputs.cache-hit != 'true'
+        with:
+          path: ios-libs
+          key: libmpv-iphoneos-${{ hashFiles('scripts/ios/libmpv.sh', 'scripts/ios/libraries.txt') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: rust-ios-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - run: npm ci
+      - name: Xcode project
+        run: |
+          npx tauri ios init --ci
+          npx tauri icon branding/icon/png/tunr-icon-1024.png
+      - name: Build
+        run: npx tauri ios build --no-sign --ci --target aarch64
+      - name: Package
+        run: |
+          ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -1)
+          mkdir -p out && unzip -q "$ipa" -d out
+          bash scripts/ios/package.sh out/Payload/TUNR.app ios-libs
+          (cd out && zip -qry TUNR.ipa Payload)
+          plutil -p out/Payload/TUNR.app/Info.plist
+          ls -lhR out/Payload/TUNR.app | head -60; ls -lh out/TUNR.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: TUNR-ios, path: out/TUNR.ipa, retention-days: 14 }

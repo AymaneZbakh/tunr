@@ -28,7 +28,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"
 bytes = "1"
 tokio-util = "0.7"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "deflate"] }
-keyring = { version = "3", features = ["windows-native"] }
+keyring = { version = "3", features = ["windows-native", "apple-native"] }
 libloading = "0.8"
 ts-rs = { version = "11", features = ["serde-json-impl"] }
 unicode-normalization = "0.1"
@@ -58,6 +58,12 @@ windows-sys = { version = "0.60", features = [
   "Win32_System_Time",
   "Win32_Storage_FileSystem",
 ] }
+
+# The video surface on iPhone and iPad. All already in the tree through Tauri.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", features = ["CFCGTypes", "objc2"] }
+dispatch2 = "0.3"
 
 [dev-dependencies]
 tempfile = "3"

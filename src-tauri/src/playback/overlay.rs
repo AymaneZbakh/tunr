@@ -35,6 +35,13 @@ pub(super) fn client_rect<R: Runtime>(app: &AppHandle<R>) -> Option<SurfaceRect>
     (size.width > 0 && size.height > 0).then(|| SurfaceRect { x: 0.0, y: 0.0, width: f64::from(size.width), height: f64::from(size.height) })
 }
 
+/// A phone or a tablet has one window: the page draws the controls itself.
+#[cfg(mobile)]
+pub(super) fn ensure_overlay<R: Runtime>(_app: &AppHandle<R>) -> AppResult<()> {
+    Ok(())
+}
+
+#[cfg(desktop)]
 pub(super) fn ensure_overlay<R: Runtime>(app: &AppHandle<R>) -> AppResult<()> {
     if app.get_webview_window(OVERLAY_LABEL).is_some() {
         return Ok(());

@@ -3,7 +3,7 @@
 //! blurred backdrops under the controls, and a few window-handle helpers.
 //!
 //! Windows has the real implementation ([`super::surface`], [`super::backdrop`]).
-//! Every other platform gets [`fallback`], which reports that native playback
+//! iOS has its own surface (`super::ios`). Every other platform gets [`fallback`], which reports that native playback
 //! is unavailable, so the manager and multi-view carry no `cfg` of their own.
 //! A port implements the same items for its platform (the test below keeps
 //! both sets of signatures identical) and selects them here.
@@ -13,7 +13,9 @@
 
 use tauri::{Runtime, WebviewWindow, Window};
 
-#[cfg(not(windows))]
+#[cfg(target_os = "ios")]
+pub use super::ios::*;
+#[cfg(not(any(windows, target_os = "ios")))]
 pub use fallback::*;
 #[cfg(windows)]
 pub use win::*;
@@ -75,7 +77,7 @@ mod win {
 
 /// Stand-ins for platforms without a native surface yet. Compiled everywhere
 /// (and checked against the Windows signatures in the tests) so it can't rot.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "ios"), allow(dead_code))]
 pub mod fallback {
     use super::*;
     use crate::error::{AppError, AppResult};
@@ -160,6 +162,9 @@ pub mod fallback {
         }
         pub fn place(&mut self, _at: Option<Placement>, _above: isize) {}
         pub fn hide_now(&self) {}
+        pub fn blurs(&self) -> bool {
+            false
+        }
         pub fn destroy(self) {}
     }
 
@@ -206,6 +211,7 @@ mod tests {
             let _: fn(&m::Backdrop) -> isize = m::Backdrop::hwnd;
             let _: fn(&mut m::Backdrop, Option<m::Placement>, isize) = m::Backdrop::place;
             let _: fn(&m::Backdrop) = m::Backdrop::hide_now;
+            let _: fn(&m::Backdrop) -> bool = m::Backdrop::blurs;
             let _: fn(m::Backdrop) = m::Backdrop::destroy;
             let _: fn(&Window<tauri::Wry>) -> AppResult<isize> = m::parent_handle::<tauri::Wry>;
             let _: fn(&WebviewWindow<tauri::Wry>) -> Option<isize> = m::webview_handle::<tauri::Wry>;

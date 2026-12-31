@@ -11,6 +11,7 @@ import type { PlaybackIssue } from "@/bindings/PlaybackIssue";
 import type { PlayerState } from "@/bindings/PlayerState";
 import { WindowControls } from "@/app/WindowControls";
 import { call, isTauri } from "@/lib/ipc";
+import { isIOS } from "@/lib/platform";
 import { Button, IconButton } from "@/ui/Button";
 import { cn } from "@/ui/cn";
 import { followCast } from "./cast";
@@ -214,7 +215,10 @@ export function NowPlaying() {
       )}
       {/* The native video surface covers this element, with the controls on top
           (PlayerOverlay). What is drawn here shows only while there is no picture. */}
-      <div ref={surface} className="absolute inset-0 grid place-items-center">
+      <div
+        ref={surface}
+        className={cn("absolute grid place-items-center", isIOS ? "inset-x-0 top-[calc(var(--spacing-toolbar)+20px)] bottom-20" : "inset-0")}
+      >
         <div className="flex max-w-[460px] flex-col items-center gap-3 px-6 text-center">
           <div className="text-base font-semibold">{nowPlaying.title}</div>
           <p role="status" className="flex items-center gap-2 text-sm text-ink-3">

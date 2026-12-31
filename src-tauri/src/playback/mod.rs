@@ -8,6 +8,8 @@
 pub mod backdrop;
 pub mod control;
 pub mod ffi;
+#[cfg(target_os = "ios")]
+pub mod ios;
 pub mod machine;
 pub mod mpv;
 pub mod native;
@@ -25,9 +27,9 @@ pub mod surface;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewUrl, WebviewWindowBuilder, Window,
-};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime, Window};
+#[cfg(desktop)]
+use tauri::{WebviewUrl, WebviewWindowBuilder};
 use ts_rs::TS;
 
 use crate::error::{AppError, AppResult};
