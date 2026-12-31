@@ -34,6 +34,12 @@ pub struct PingResponse {
 /// The interface drew its first screen: logs the time since startup began.
 #[tauri::command]
 pub fn app_rendered(view: String) {
+    // What the test on a simulated iPhone has to say (scripts/ios/simulator.js).
+    #[cfg(all(target_os = "ios", debug_assertions))]
+    if view.starts_with("test: ") {
+        tracing::info!("{}", crate::logging::redact(&view));
+        return;
+    }
     if let Some(started) = crate::STARTED.get() {
         let view: String = view.chars().filter(char::is_ascii_alphanumeric).take(20).collect();
         tracing::info!(ms = started.elapsed().as_millis() as u64, view = %view, "first screen rendered");

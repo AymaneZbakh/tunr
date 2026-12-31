@@ -1,5 +1,6 @@
 # Builds TUNR for iPhone and iPad on a Mac: an unsigned app, signed when it is
-# installed (Sideloadly). No secrets are needed or used.
+# installed (Sideloadly), and a copy that is tried on a simulated iPhone.
+# No secrets are needed or used.
 name: iOS
 on:
   push:
@@ -11,11 +12,18 @@ concurrency:
   group: ios
   cancel-in-progress: true
 jobs:
-  device:
+  build:
+    name: ${{ matrix.for }}
     runs-on: macos-26
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { for: device, sdk: iphoneos, rust: aarch64-apple-ios, target: aarch64, flags: "" }
+          - { for: simulator, sdk: iphonesimulator, rust: aarch64-apple-ios-sim, target: aarch64-sim, flags: "--debug" }
     env:
-      # A test build: ready sooner, a little larger.
+      # Test builds: ready sooner, a little larger.
       CARGO_PROFILE_RELEASE_LTO: "false"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
@@ -23,40 +31,47 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - name: Rust for iOS
-        run: rustup toolchain install stable --profile minimal --target aarch64-apple-ios && rustup default stable
+        run: rustup toolchain install stable --profile minimal --target ${{ matrix.rust }} && rustup default stable
       - uses: actions/cache@v4
         id: mpv
         with:
           path: ios-libs
-          key: libmpv-iphoneos-${{ hashFiles('scripts/ios/libmpv.sh', 'scripts/ios/libraries.txt') }}
+          key: libmpv-${{ matrix.sdk }}-${{ hashFiles('scripts/ios/libmpv.sh', 'scripts/ios/libraries.txt') }}
       - name: libmpv
         if: steps.mpv.outputs.cache-hit != 'true'
-        run: bash scripts/ios/libmpv.sh iphoneos ios-libs
-      - uses: actions/cache/save@v4
-        if: steps.mpv.outputs.cache-hit != 'true'
-        with:
-          path: ios-libs
-          key: libmpv-iphoneos-${{ hashFiles('scripts/ios/libmpv.sh', 'scripts/ios/libraries.txt') }}
+        run: bash scripts/ios/libmpv.sh ${{ matrix.sdk }} ios-libs
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             src-tauri/target
-          key: rust-ios-${{ hashFiles('src-tauri/Cargo.lock') }}
+          key: rust-${{ matrix.rust }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - run: npm ci
       - name: Xcode project
         run: |
           npx tauri ios init --ci
           npx tauri icon branding/icon/png/tunr-icon-1024.png
       - name: Build
-        run: npx tauri ios build --no-sign --ci --target aarch64
+        run: npx tauri ios build --no-sign --ci --target ${{ matrix.target }} ${{ matrix.flags }}
       - name: Package
         run: |
+          find src-tauri/gen/apple/build -maxdepth 3 | head -30
+          mkdir -p out/Payload
           ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -1)
-          mkdir -p out && unzip -q "$ipa" -d out
+          if [ -n "$ipa" ]; then unzip -q "$ipa" -d out; else
+            cp -R "$(find src-tauri/gen/apple/build -name 'TUNR.app' -type d | head -1)" out/Payload/
+          fi
           bash scripts/ios/package.sh out/Payload/TUNR.app ios-libs
           (cd out && zip -qry TUNR.ipa Payload)
           plutil -p out/Payload/TUNR.app/Info.plist
-          ls -lhR out/Payload/TUNR.app | head -60; ls -lh out/TUNR.ipa
+          du -sh out/Payload/TUNR.app/* | head -40; ls -lh out/TUNR.ipa
+      - name: Try it on a simulated iPhone
+        if: matrix.for == 'simulator'
+        timeout-minutes: 12
+        run: bash scripts/ios/simulator.sh "$PWD/out/Payload/TUNR.app" "$PWD/sim"
       - uses: actions/upload-artifact@v4
+        if: matrix.for == 'device'
         with: { name: TUNR-ios, path: out/TUNR.ipa, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.for == 'simulator'
+        with: { name: simulator, path: sim, retention-days: 7 }

@@ -38,7 +38,7 @@ xcrun --sdk "$sdk" clang++ -dynamiclib -target "$target" -isysroot "$(xcrun --sd
   -install_name @rpath/libmpv.framework/libmpv -Wl,-exported_symbol,'_mpv_*' -Wl,-dead_strip \
   "${args[@]}" \
   -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework CoreFoundation -framework CoreGraphics \
-  -framework CoreMedia -framework CoreText -framework CoreVideo -framework Foundation -framework IOSurface -framework Metal \
+  -framework CoreMedia -framework CoreText -framework CoreVideo -framework Foundation -framework IOSurface -framework Metal -framework OpenGLES \
   -framework QuartzCore -framework Security -framework UIKit -framework VideoToolbox \
   -lbz2 -liconv -lexpat -lresolv -lxml2 -lz \
   -o "$out/libmpv.framework/libmpv"
