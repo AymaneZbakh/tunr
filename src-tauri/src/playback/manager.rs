@@ -241,6 +241,42 @@ impl PlaybackManager {
         Ok(info)
     }
 
+    /// Starts the engine on a layer the native iOS app made and places itself.
+    /// Returns the existing session's info when there is one already.
+    #[cfg(target_os = "ios")]
+    pub fn attach_layer<R: Runtime>(&self, app: &AppHandle<R>, layer: i64, opts: AttachOptions) -> AppResult<PlayerInfo> {
+        let mut guard = self.lock();
+        if let Some(s) = guard.as_ref() {
+            return Ok(s.info());
+        }
+        *self.prefs.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = opts.prefs;
+        let listener = app.clone();
+        let engine = mpv::MpvEngine::new(
+            mpv::MpvOptions { wid: Some(layer), hardware_decoding: opts.prefs.hardware_decoding, volume: opts.volume, extra: Vec::new() },
+            Box::new(move |raw| {
+                recover_if_needed(&listener, raw);
+                if let Some(app_state) = listener.try_state::<crate::state::AppState>() {
+                    let _ = listener.emit(PLAYER_STATE_EVENT, app_state.playback.decorate(raw.clone()));
+                }
+            }),
+        )?;
+        if let Err(e) = engine.apply(&session_properties(&opts.prefs, &opts.languages)) {
+            tracing::warn!("player settings not applied: {e}");
+        }
+        let watch = tokio_util::sync::CancellationToken::new();
+        let session = Session { engine: Box::new(engine), surface: None, watch: watch.clone() };
+        let info = session.info();
+        *guard = Some(session);
+        drop(guard);
+        let emitter = app.clone();
+        *self.emit.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::sync::Arc::new(move |s: &PlayerState| {
+            let _ = emitter.emit(PLAYER_STATE_EVENT, s);
+        }));
+        spawn_watchdog(app.clone(), watch);
+        tracing::info!(engine = %info.engine, version = %info.version, "player attached");
+        Ok(info)
+    }
+
     /// Starts or stops filling the window. Turning it on covers the client
     /// area at once; turning it off waits for the page to report the new place.
     /// `glide`: the picture moves there over a few frames (filling the app

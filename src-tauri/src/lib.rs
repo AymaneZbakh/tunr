@@ -16,6 +16,8 @@ mod personal_commands;
 pub mod db;
 pub mod desktop;
 pub mod diagnostics;
+#[cfg(target_os = "ios")]
+mod engine;
 pub mod error;
 pub mod ids;
 pub mod images;
