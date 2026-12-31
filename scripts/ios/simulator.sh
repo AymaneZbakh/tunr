@@ -14,14 +14,10 @@ printf '#EXTM3U\n#EXTINF:-1 group-title="Test",Channel One\nhttp://127.0.0.1:812
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
 
-# The Keychain only answers an app with an identity.
-cat > "$out/entitlements.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>application-identifier</key><string>TEST.app.tunr.player</string>
-<key>keychain-access-groups</key><array><string>TEST.app.tunr.player</string></array></dict></plist>
-PLIST
+# Without an identity of its own the app gets no Keychain here: logins stay in memory.
 codesign -f -s - "$app/Frameworks/libmpv.framework"
-codesign -f -s - --entitlements "$out/entitlements.plist" "$app"
+codesign -f -s - "$app"
+codesign --verify --deep "$app"
 
 phone=$(xcrun simctl list devices available -j | python3 -c '
 import json,sys
@@ -29,7 +25,11 @@ d=[x for r,l in json.load(sys.stdin)["devices"].items() if "iOS" in r for x in l
 print(d[-1]["udid"])')
 xcrun simctl boot "$phone" && xcrun simctl bootstatus "$phone" -b > /dev/null
 xcrun simctl install "$phone" "$app"
-SIMCTL_CHILD_TUNR_TEST_SCRIPT="$here/simulator.js" xcrun simctl launch --stdout="$out/stdout.log" --stderr="$out/stderr.log" "$phone" app.tunr.player
+if ! SIMCTL_CHILD_TUNR_VAULT=memory SIMCTL_CHILD_TUNR_TEST_SCRIPT="$here/simulator.js" \
+  xcrun simctl launch --stdout="$out/stdout.log" --stderr="$out/stderr.log" "$phone" app.tunr.player; then
+  xcrun simctl spawn "$phone" log show --last 2m --style compact --predicate 'eventMessage CONTAINS[c] "tunr"' | grep -iE "error|denied|crash|fail|kill|invalid" | tail -30
+  exit 1
+fi
 for i in 1 2 3 4 5 6; do
   sleep 8
   xcrun simctl io "$phone" screenshot "$out/shot-$i.png" > /dev/null 2>&1 || true
