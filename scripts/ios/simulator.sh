@@ -15,7 +15,7 @@ xcrun simctl boot "$phone" &
 command -v ffmpeg > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg > /dev/null 2>&1
 ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=440 -t 90 -c:v libx264 -preset ultrafast -g 30 \
   -pix_fmt yuv420p -c:a aac -f mpegts "$out/www/one.ts"
-ffmpeg -v error -y -i "$out/www/one.ts" -c copy "$out/www/film.mp4"
+ffmpeg -v error -y -i "$out/www/one.ts" -c copy -movflags +faststart "$out/www/film.mp4"
 python3 - "$out/www/list.m3u" <<'PY'
 import sys
 base = "http://127.0.0.1:8123/"
@@ -28,7 +28,39 @@ for i in range(1, 4):
     rows += [f'#EXTINF:-1 group-title="Series",River Station S01E0{i}', f"{base}film.mp4?s={i}"]
 open(sys.argv[1], "w").write("\n".join(rows) + "\n")
 PY
-(cd "$out/www" && exec python3 -m http.server 8123 --bind 127.0.0.1 > "$out/server.log" 2>&1) &
+# Sends parts of a file when asked, as providers do (http.server does not).
+cat > "$out/server.py" <<'PY'
+import http.server, os, re, sys
+class Files(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        path = self.translate_path(self.path)
+        if not os.path.isfile(path):
+            return self.send_error(404)
+        size = os.path.getsize(path)
+        part = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        start = int(part[1]) if part else 0
+        end = min(int(part[2]), size - 1) if part and part[2] else size - 1
+        if start >= size:
+            return self.send_error(416)
+        self.send_response(206 if part else 200)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if part:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            try:
+                while left and (data := f.read(min(65536, left))):
+                    self.wfile.write(data)
+                    left -= len(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+os.chdir(sys.argv[1])
+http.server.ThreadingHTTPServer(("127.0.0.1", 8123), Files).serve_forever()
+PY
+python3 "$out/server.py" "$out/www" > "$out/server.log" 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
 limit 240 xcrun simctl bootstatus "$phone" -b > /dev/null

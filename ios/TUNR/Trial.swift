@@ -30,7 +30,7 @@ import SwiftUI
     private static func show(_ name: String) async {
         await wait(2)
         await say("shot \(name)")
-        await wait(3)
+        await wait(5)
     }
 
     private static func run(_ list: String) async throws {
@@ -45,7 +45,6 @@ import SwiftUI
             return !channels.isEmpty && !Library.shared.imports.values.contains(where: \.running)
         }
         await say("imported \(channels.count) channels")
-        await show("home")
         player.tab = .live
         await show("live")
         NotificationCenter.default.post(name: openCategories, object: nil)
@@ -62,6 +61,8 @@ import SwiftUI
         player.tab = .movies
         await show("movies")
         player.stop()
+        player.tab = .home
+        await show("home")
         let movies: Page<Movie> = try await Engine.call("library_movies", ["query": ["limit": 5]])
         if let m = movies.items.first {
             player.play(.movie(m.asTitle))

@@ -18,9 +18,9 @@ extension View {
 
     @ViewBuilder func mainButton() -> some View {
         if #available(iOS 26, *) {
-            buttonStyle(.glassProminent).controlSize(.large)
+            buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(.black)
         } else {
-            buttonStyle(.borderedProminent).controlSize(.large)
+            buttonStyle(.borderedProminent).controlSize(.large).foregroundStyle(.black)
         }
     }
 

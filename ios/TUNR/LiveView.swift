@@ -18,9 +18,8 @@ struct LiveView: View {
     var body: some View {
         NavigationStack {
             Categories(kind: "live", all: "All channels", choice: $choice, open: $open) {
-                VStack(spacing: 0) {
-                    if player.inline { InlinePlayer() }
-                    list
+                list.safeAreaInset(edge: .top, spacing: 0) {
+                    if player.inline { InlinePlayer().background(Color.ground) }
                 }
             }
             .background(Color.ground)
