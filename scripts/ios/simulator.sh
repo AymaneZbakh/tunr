@@ -16,7 +16,7 @@ for _ in 1 2 3; do
   command -v ffmpeg > /dev/null && break
   HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg > "$out/brew.log" 2>&1 || { tail -5 "$out/brew.log"; sleep 5; }
 done
-ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=440 -t 90 -c:v libx264 -preset ultrafast -g 30 \
+ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=440 -t 300 -c:v libx264 -preset ultrafast -g 30 \
   -pix_fmt yuv420p -c:a aac -f mpegts "$out/www/one.ts"
 ffmpeg -v error -y -i "$out/www/one.ts" -c copy -movflags +faststart "$out/www/film.mp4"
 for i in $(seq 0 11); do
@@ -90,20 +90,27 @@ for _ in $(seq 700); do
   if [ "$count" -gt "$seen" ]; then
     seen=$count
     limit 20 xcrun simctl io "$phone" screenshot "$out/$(printf %02d "$count")-$(printf '%s\n' "$asked" | tail -1).png" > /dev/null 2>&1 || echo "no screenshot"
+    touch "$data/tmp/trial-shot-$count"
   fi
   filmed=$(cat "$data"/Documents/logs/* 2>/dev/null | grep -o 'test: clip [a-z]*' | sed 's/test: clip //' || true)
   if [ "$(printf '%s' "$filmed" | grep -c . || true)" -gt "$clips" ]; then
     clips=$((clips + 1))
     clip=$out/$(printf '%s\n' "$filmed" | tail -1)
-    xcrun simctl io "$phone" recordVideo --codec h264 --force "$clip.mp4" > /dev/null 2>&1 & filming=$!
-    sleep 7
+    xcrun simctl io "$phone" recordVideo --codec h264 --force "$clip.mp4" > "$clip.log" 2>&1 & filming=$!
+    for _ in $(seq 40); do grep -q "Recording started" "$clip.log" && break; sleep 0.5; done
+    touch "$data/tmp/trial-filming-$clips"
+    for _ in $(seq 60); do
+      [ "$(cat "$data"/Documents/logs/* 2>/dev/null | grep -c 'test: cut' || true)" -ge "$clips" ] && break
+      sleep 0.5
+    done
     kill -INT $filming || true
     # It sometimes never ends by itself.
     for _ in $(seq 20); do kill -0 $filming 2>/dev/null || break; sleep 0.5; done
     kill -9 $filming 2>/dev/null || true
     wait $filming 2>/dev/null || true
+    touch "$data/tmp/trial-filmed-$clips"
     # Every picture of the menu's movements, side by side.
-    ffmpeg -v error -y -ss 1 -i "$clip.mp4" -vf "fps=12,scale=200:-1,tile=12x5" -frames:v 1 "$clip-frames.png" || true
+    ffmpeg -v error -y -i "$clip.mp4" -vf "fps=12,scale=200:-1,tile=12x7" -frames:v 1 "$clip-frames.png" || true
   fi
   grep -qhE 'test: (finished|failed)' "$data"/Documents/logs/* 2>/dev/null && break
   sleep 0.5

@@ -26,22 +26,42 @@ import SwiftUI
         throw EngineFailure(kind: "trial", message: "waited too long for \(what)")
     }
 
-    /// Shows a page for long enough to be photographed.
+    private static var shots = 0
+    private static var clips = 0
+
+    /// The script puts a file here once its picture is taken: on a slow computer
+    /// that takes longer than any fixed wait.
+    private static func answered(_ name: String) async {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("trial-\(name)").path
+        for _ in 0 ..< 200 where !FileManager.default.fileExists(atPath: file) { await wait(0.2) }
+    }
+
+    /// Shows a page until it has been photographed.
     private static func show(_ name: String) async {
         await wait(1.5)
+        shots += 1
         await say("shot \(name)")
-        await wait(3.5)
+        await answered("shot-\(shots)")
+    }
+
+    /// Films what happens.
+    private static func film(_ name: String, _ act: () async -> Void) async {
+        clips += 1
+        await say("clip \(name)")
+        await answered("filming-\(clips)")
+        await act()
+        await say("cut \(name)")
+        await answered("filmed-\(clips)")
     }
 
     /// Opens and closes a page's categories while it is filmed.
     private static func filmCategories() async {
-        await say("clip menumovie")
-        await wait(2.5)
-        for _ in 0 ..< 4 {
-            SideMenu.shared.open.toggle()
-            await wait(1)
+        await film("menumovie") {
+            for _ in 0 ..< 4 {
+                SideMenu.shared.open.toggle()
+                await wait(1)
+            }
         }
-        await wait(2)
     }
 
     private static func run(_ list: String) async throws {
@@ -50,10 +70,10 @@ import SwiftUI
         let prefs = Prefs.shared
         await wait(3)
         await show("empty")
-        await say("clip intro")
-        await wait(3)
-        Look.shared.opening = true
-        await wait(6)
+        await film("intro") {
+            Look.shared.opening = true
+            await wait(3)
+        }
         player.welcomeSettings = true
         await wait(1)
         player.settingsPath = [.general]
@@ -117,7 +137,6 @@ import SwiftUI
         for (name, page) in [("menu", PlayerMenu.Page.main), ("menulook", .look), ("menudetails", .details)] {
             NotificationCenter.default.post(name: openMenu, object: page)
             await show(name)
-            await wait(2)
         }
         NotificationCenter.default.post(name: openMenu, object: nil)
         await wait(1)
