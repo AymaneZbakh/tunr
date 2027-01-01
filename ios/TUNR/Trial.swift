@@ -75,8 +75,15 @@ import SwiftUI
     /// Moves the player's own slider as a finger does, twice in a row: what the
     /// second one asks for must be done as well.
     private static func slide() async throws {
-        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-        guard let bar = windows.lazy.compactMap({ slider(in: $0) }).first else { throw EngineFailure(kind: "trial", message: "no slider") }
+        // Shows the controls, which have hidden themselves by now.
+        NotificationCenter.default.post(name: openMenu, object: nil)
+        var found: UISlider?
+        try await until("the slider", 5) {
+            let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            found = windows.lazy.compactMap { slider(in: $0) }.first
+            return found != nil
+        }
+        guard let bar = found else { return }
         func drag(to share: Float, holding: Double) async {
             bar.sendActions(for: .touchDown)
             for step in 1 ... 5 {
