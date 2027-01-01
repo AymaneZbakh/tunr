@@ -197,14 +197,14 @@ fn file_names_are_safe() {
 async fn downloads_need_permission_and_a_direct_file() {
     let e = env(false, |_| Reply::status(404)).await;
     let heat = movie_ref(&e, "Heat");
-    let err = e.media.download_add(heat).await.unwrap_err();
+    let err = e.media.download_add(heat, None).await.unwrap_err();
     assert!(err.to_string().contains("Saving is off"), "{err}");
     e.db.with_conn(|c| set_source_saving(c, &e.provider, true, None)).unwrap();
-    let d = e.media.download_add(heat).await.unwrap();
+    let d = e.media.download_add(heat, None).await.unwrap();
     assert_eq!(d.state, DownloadState::Queued);
-    assert!(e.media.download_add(heat).await.is_err(), "one download per title");
+    assert!(e.media.download_add(heat, None).await.is_err(), "one download per title");
 
-    let ronin = e.media.download_add(movie_ref(&e, "Ronin")).await.unwrap();
+    let ronin = e.media.download_add(movie_ref(&e, "Ronin"), None).await.unwrap();
     e.media.download_cancel(d.id).await.unwrap();
     let r = run_downloads(&e, ronin.id).await;
     assert_eq!(r.state, DownloadState::Failed);
@@ -227,7 +227,7 @@ async fn downloads_resume_with_ranges_and_complete_only_when_whole() {
         ranged(&served, r)
     })
     .await;
-    let d = e.media.download_add(movie_ref(&e, "Heat")).await.unwrap();
+    let d = e.media.download_add(movie_ref(&e, "Heat"), None).await.unwrap();
     let first = run_downloads(&e, d.id).await;
     assert_eq!(first.state, DownloadState::Queued, "a dropped connection is retried: {first:?}");
     assert_eq!(first.attempts, 1);
@@ -262,7 +262,7 @@ async fn a_download_that_never_arrives_whole_is_never_marked_complete() {
         _ => Reply::status(404),
     })
     .await;
-    let d = e.media.download_add(movie_ref(&e, "Heat")).await.unwrap();
+    let d = e.media.download_add(movie_ref(&e, "Heat"), None).await.unwrap();
     let mut last = None;
     for _ in 0..downloads::MAX_ATTEMPTS {
         e.db.with_conn(|c| Ok(c.execute("UPDATE downloads SET updated_at = 0", [])?)).unwrap();
@@ -293,7 +293,7 @@ async fn playback_takes_a_downloads_connection_and_cancel_cleans_up() {
     })
     .await;
     e.db.with_conn(|c| set_source_saving(c, &e.provider, true, Some(1))).unwrap();
-    let d = e.media.download_add(movie_ref(&e, "Heat")).await.unwrap();
+    let d = e.media.download_add(movie_ref(&e, "Heat"), None).await.unwrap();
     Arc::clone(&e.media).tick_downloads().await.unwrap();
     wait_for(5, || e.server.hits("/movie/1.mp4") >= 1).await;
     // One connection: playback takes it from the download.
@@ -339,6 +339,48 @@ fn pause_resume_and_recovery_of_queued_downloads() {
         Ok(())
     })
     .unwrap();
+}
+
+#[test]
+fn downloads_are_found_again_when_the_app_folder_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Heat (1995).mp4"), b"film").unwrap();
+    let here = dir.path().join("Here.mp4");
+    std::fs::write(&here, b"film").unwrap();
+    let db = Database::open_in_memory().unwrap();
+    db.with_conn(|c| {
+        c.execute(
+            "INSERT INTO downloads (id, title, state, path) VALUES (1, 'Heat', 'completed', '/old/app/Heat (1995).mp4'), (2, 'Gone', 'completed', '/old/app/Gone.mp4'), (3, 'Here', 'completed', ?1)",
+            [here.to_string_lossy()],
+        )?;
+        assert_eq!(downloads::relocate(c, dir.path())?, 1);
+        assert!(downloads::get(c, 1)?.file_exists);
+        assert!(!downloads::get(c, 2)?.file_exists);
+        assert_eq!(downloads::get(c, 3)?.path.as_deref(), here.to_str());
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_is_in_the_version_asked_for() {
+    let bodies = [("/movie/en.mp4", content(3000)), ("/movie/fr.mp4", content(5000))];
+    let e = env(true, move |r| bodies.iter().find(|(p, _)| *p == r.path).map_or_else(|| Reply::status(404), |(_, b)| ranged(b, r))).await;
+    let batch = CatalogBatch {
+        movies: vec![movie("en", "EN: Heat (1995)", e.server.url("/movie/en.mp4")), movie("fr", "FR: Heat (1995)", e.server.url("/movie/fr.mp4"))],
+        ..CatalogBatch::default()
+    };
+    e.db.with_conn(|c| replace_playlist(c, &e.playlist, &batch, None)).unwrap();
+    let heat = movie_ref(&e, "Heat");
+    let versions = e.db.with_conn(|c| crate::catalog::library::variants(c, heat)).unwrap();
+    assert_eq!(versions.len(), 2, "one film in two languages");
+    for (language, size) in [("fr", 5000), ("en", 3000)] {
+        let v = versions.iter().find(|v| v.language.as_deref() == Some(language)).unwrap();
+        let d = e.media.download_add(heat, Some(v.id)).await.unwrap();
+        let d = run_downloads(&e, d.id).await;
+        assert_eq!((d.state, d.bytes_total), (DownloadState::Completed, Some(size)), "{language}: {:?}", d.error);
+        e.media.download_remove(d.id, true).await.unwrap();
+    }
 }
 
 /* ------------------------------------------------------------- recordings */
@@ -822,7 +864,7 @@ async fn a_download_waiting_for_a_connection_stays_quiet() {
     let writes = || e.db.with_conn(|c| Ok(c.query_row("SELECT total_changes()", [], |r| r.get::<_, i64>(0))?)).unwrap();
     let before = writes();
     let scheduler = tokio::spawn(Arc::clone(&e.media).run());
-    let d = e.media.download_add(movie_ref(&e, "Heat")).await.unwrap();
+    let d = e.media.download_add(movie_ref(&e, "Heat"), None).await.unwrap();
     tokio::time::sleep(Duration::from_secs(5)).await;
     let n = writes() - before;
     assert!(n < 20, "{n} writes while only waiting");

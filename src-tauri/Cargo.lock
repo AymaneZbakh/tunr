@@ -4082,6 +4082,7 @@ dependencies = [
  "dispatch2",
  "flate2",
  "keyring",
+ "libc",
  "libloading 0.8.9",
  "objc2",
  "objc2-core-foundation",

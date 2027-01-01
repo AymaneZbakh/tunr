@@ -104,7 +104,7 @@ struct Version: Decodable, Identifiable {
     let quality: String?
     let language: String?
     var label: String {
-        let parts = [language, quality].compactMap { $0 }
+        let parts = [language.map(languageName), quality].compactMap { $0 }
         return parts.isEmpty ? name : parts.joined(separator: " · ")
     }
 }
@@ -134,6 +134,14 @@ struct MoviePage: Decodable {
     let metadata: Metadata
 }
 
+/// One source's copy of an episode.
+struct EpisodeVersion: Decodable {
+    let variantId: Int
+    let language: String?
+    /// What this copy calls the episode.
+    let title: String?
+}
+
 struct Episode: Decodable, Identifiable {
     let episodeId: Int
     let number: Int
@@ -142,7 +150,10 @@ struct Episode: Decodable, Identifiable {
     let runtimeMin: Int?
     let still: String?
     let progress: Double?
+    let versions: [EpisodeVersion]
     var id: Int { episodeId }
+
+    func version(in language: String?) -> EpisodeVersion? { language.flatMap { l in versions.first { $0.language == l } } }
 }
 
 struct Season: Decodable, Identifiable {
@@ -152,6 +163,14 @@ struct Season: Decodable, Identifiable {
     let episodes: [Episode]
     var id: Int { seasonId }
     var label: String { number == 0 ? "Specials" : "Season \(number)" }
+}
+
+/// "es" → "Spanish", and what sources write that is no language's code.
+func languageName(_ code: String) -> String {
+    let special = ["multi": "Multi-language", "vostfr": "French subtitles", "vost": "Subtitled", "sub": "Subtitled", "vo": "Original version"]
+    if let name = special[code.lowercased()] { return name }
+    let name = Locale(identifier: "en").localizedString(forLanguageCode: code)
+    return name.flatMap { $0.lowercased() == code.lowercased() ? nil : $0 } ?? code.uppercased()
 }
 
 struct SeriesPage: Decodable {
@@ -165,6 +184,13 @@ struct SeriesPage: Decodable {
     let favorite: Bool
     let seasons: [Season]
     let metadata: Metadata
+
+    /// The languages its episodes come in, the most offered first.
+    var languages: [String] {
+        var counts: [String: Int] = [:]
+        for e in seasons.flatMap(\.episodes) { for l in Set(e.versions.compactMap(\.language)) { counts[l, default: 0] += 1 } }
+        return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
+    }
 }
 
 struct Playlist: Decodable, Identifiable {
@@ -448,5 +474,6 @@ struct Diagnostics: Decodable {
 
 struct UpNext: Decodable {
     let episodeId: Int
+    let seriesId: Int
     let title: String
 }

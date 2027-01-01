@@ -14,14 +14,20 @@ inside the iPhone app, looked like a Windows app. Decided by the user: recreate 
   Apple's earlier material before that. iOS 16 or later.
 - TUNR's own logo: drawn stroke by stroke as the app opens, on the first page, on Home, at the top of the
   left menu, and its t where a channel has no logo.
-- With no source, a first page that adds one (file, link, login, portal) and shows the import's progress.
+- With no source, a first page that adds one (file, link, Xtream, portal) and shows the import's progress.
+  A pasted link that holds an Xtream login fills in the Xtream form by itself; one tap keeps it a playlist.
 - Live TV, Movies, Series: a button at the top left opens the categories, a glass menu from the top of the
   screen whose own button, as high as the first, closes it. An iPad's page moves over for it; on an iPhone
   it slides over the page and leaves once a category is chosen. Posters keep their size. Search at the top.
 - Everything plays full screen; the arrow down leaves a small player above the tab bar, still playing.
 - The player's settings are a glass menu: audio, subtitles and their look, speed, picture size, HDR,
   advanced, stream details; only what the stream has.
-- Settings are the system's grouped lists, with the Windows app's settings; sources are added there.
+- Settings are cards of Liquid Glass over the theme's light, with the Windows app's settings; sources are
+  added there. Long lists (categories, groups) stay system lists, which only make the rows on the screen.
+- A series in several languages lists and plays one of them, remembered for each series, as on Windows.
+- Downloads: an arrow on films and episodes, a page from Home and Settings. Saving is allowed per source
+  first. They go on while TUNR is open (and about half a minute after), and resume when it is back.
+- The position's thumb: the picture follows once the finger rests, and always when it is lifted.
 
 ## How
 - `src-tauri/src/engine.rs`: commands by name with JSON, events back, images. No web page is opened.
@@ -30,7 +36,7 @@ inside the iPhone app, looked like a Windows app. Decided by the user: recreate 
 - `ios/TUNR/Trial.swift` + `scripts/ios/simulator.sh`: the app uses itself on a simulated iPhone.
 
 ## Not in the first version
-Programme guide grid, picture-in-picture, sound in the background, downloads, recordings, casting,
+Programme guide grid, picture-in-picture, sound in the background, downloads while TUNR is closed, recordings, casting,
 multi-view, subtitle files and addresses in the player.
 
 ## Constraints

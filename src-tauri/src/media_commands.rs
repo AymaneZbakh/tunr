@@ -91,8 +91,8 @@ pub async fn downloads_list(state: State<'_, AppState>) -> AppResult<Vec<Downloa
 }
 
 #[tauri::command]
-pub async fn download_add(state: State<'_, AppState>, item: ItemRef) -> AppResult<DownloadView> {
-    state.media.download_add(item).await
+pub async fn download_add(state: State<'_, AppState>, item: ItemRef, variant: Option<i64>) -> AppResult<DownloadView> {
+    state.media.download_add(item, variant).await
 }
 
 /// The item's download, if it has one (for its detail page).
@@ -169,7 +169,7 @@ pub enum SavedKind {
 
 /// The file of a download or recording, read from the database (never a
 /// path from the interface).
-async fn saved_file(state: &AppState, kind: SavedKind, id: i64) -> AppResult<(std::path::PathBuf, String)> {
+pub(crate) async fn saved_file(state: &AppState, kind: SavedKind, id: i64) -> AppResult<(std::path::PathBuf, String)> {
     let (path, title) = state
         .db
         .read(move |c| {

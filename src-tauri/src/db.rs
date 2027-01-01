@@ -42,6 +42,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 19, name: "episode_listing", sql: include_str!("../migrations/0019_episode_listing.sql") },
     Migration { version: 20, name: "played_version", sql: include_str!("../migrations/0020_played_version.sql") },
     Migration { version: 21, name: "search_unchanged_titles", sql: include_str!("../migrations/0021_search_unchanged_titles.sql") },
+    Migration { version: 22, name: "download_language", sql: include_str!("../migrations/0022_download_language.sql") },
 ];
 
 /// Read-only connections for UI queries (WAL lets them read while imports write).
@@ -381,6 +382,7 @@ mod tests {
             (19, 0x4643_6998_12d8_034d),
             (20, 0x6b46_5f0a_c5a4_5091),
             (21, 0x0bf8_8d6a_f714_a814),
+            (22, 0x7197_db4e_45a9_eb18),
         ];
         for (i, m) in MIGRATIONS.iter().enumerate() {
             assert_eq!(m.version as usize, i + 1, "migration versions must be contiguous");

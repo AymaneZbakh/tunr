@@ -31,8 +31,9 @@ for i, (group, name) in enumerate([("News", "City News"), ("News", "World 24"), 
 names = [f"{a} {b}" for a in ["Quiet", "Golden", "Hidden", "Winter", "Paper", "Silver"] for b in ["Harbour", "Lantern", "Orchard", "Voyage", "Garden", "Signal", "Bridge", "Summit", "Mirror", "Island"]]
 for i, name in enumerate(names):
     rows += [f'#EXTINF:-1 tvg-logo="{base}poster{i % 12}.jpg" group-title="{["Drama", "Comedy", "Action"][i % 3]}",{name} ({1990 + i % 35})', f"{base}film.mp4?m={i}"]
-for i in range(1, 4):
-    rows += [f'#EXTINF:-1 group-title="Series",River Station S01E0{i}', f"{base}film.mp4?s={i}"]
+for language in ["EN", "FR"]:
+    for i in range(1, 4):
+        rows += [f'#EXTINF:-1 group-title="Series",{language} - River Station S01E0{i}', f"{base}film.mp4?s={language}{i}"]
 open(sys.argv[1], "w").write("\n".join(rows) + "\n")
 PY
 # Sends parts of a file when asked, as providers do (http.server does not).

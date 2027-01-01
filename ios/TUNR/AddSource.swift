@@ -23,6 +23,33 @@ enum PlaylistFile {
     }
 }
 
+/// The account inside an Xtream playlist link (`…/get.php?username=…&password=…`),
+/// read as on Windows (`xtreamFromUrl` in SourceDialog.tsx).
+struct XtreamLink: Equatable {
+    let server: String
+    let username: String
+    let password: String
+
+    init?(_ text: String) {
+        guard var parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              ["http", "https"].contains(parts.scheme?.lowercased()), parts.host?.isEmpty == false,
+              let end = parts.path.range(of: #"/(get|player_api)\.php$"#, options: [.regularExpression, .caseInsensitive]) else { return nil }
+        // A plus is a space in a link's details.
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%20")
+        func value(_ name: String) -> String? { parts.queryItems?.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 } }
+        guard let username = value("username"), let password = value("password") else { return nil }
+        self.username = username
+        self.password = password
+        parts.path.removeSubrange(end)
+        parts.query = nil
+        parts.fragment = nil
+        parts.user = nil
+        parts.password = nil
+        guard let server = parts.string else { return nil }
+        self.server = server
+    }
+}
+
 /// The first page, while there is no source.
 struct WelcomePage: View {
     @EnvironmentObject private var library: Library
@@ -51,7 +78,7 @@ struct WelcomePage: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(alignment: .top) { Glow().frame(height: 520).offset(y: -120).ignoresSafeArea() }
-            .background(Color.ground)
+            .background(Backdrop())
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { player.welcomeSettings = true } }
             }
@@ -77,7 +104,7 @@ struct SourceSheet: View {
                 .padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Color.ground)
+            .background(Backdrop())
             .navigationTitle(editing == nil ? "Add a source" : "Edit source")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(added == nil ? "Cancel" : "Close") { dismiss() } } }
@@ -86,7 +113,7 @@ struct SourceSheet: View {
 }
 
 struct SourceForm: View {
-    private enum Kind: String, CaseIterable { case file = "File", link = "Link", login = "Login", portal = "Portal" }
+    private enum Kind: String, CaseIterable { case file = "File", link = "Link", xtream = "Xtream", portal = "Portal" }
     var editing: Source?
     /// The source added, or nothing when one was changed.
     let finished: (Source?) -> Void
@@ -102,6 +129,10 @@ struct SourceForm: View {
     @State private var choosing = false
     @State private var failure: String?
     @State private var busy = false
+    /// The playlist link the login was read from.
+    @State private var link: String?
+    /// A link the user wants as a playlist all the same.
+    @State private var asPlaylist: String?
 
     private var complete: Bool {
         let has = !address.trimmingCharacters(in: .whitespaces).isEmpty
@@ -109,7 +140,7 @@ struct SourceForm: View {
         switch kind {
         case .file: return file != nil || changing
         case .link: return has || changing
-        case .login: return has && !username.isEmpty && (changing || !password.isEmpty)
+        case .xtream: return has && !username.isEmpty && (changing || !password.isEmpty)
         case .portal: return has && (changing || !mac.isEmpty)
         }
     }
@@ -124,13 +155,31 @@ struct SourceForm: View {
                 TextField("Address", text: $address, prompt: Text(verbatim: kind == .link ? "https://example.com/list.m3u" : "http://server.example:8080"))
                     .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().field()
             }
-            if kind == .login {
+            if kind == .xtream {
                 TextField("Username", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled().field()
                 SecureField(editing == nil ? "Password" : "Password (unchanged)", text: $password).field()
             }
             if kind == .portal {
                 TextField(editing == nil ? "MAC address" : "MAC address (unchanged)", text: $mac)
                     .textInputAutocapitalization(.characters).autocorrectionDisabled().field()
+            }
+            if kind == .xtream, let link {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("This link is an Xtream account", systemImage: "checkmark.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Color.gold)
+                    Text("Its details are filled in. TUNR gets categories, episodes and plots this way.").font(.footnote).foregroundStyle(.secondary)
+                    Button("Use it as a playlist link") {
+                        asPlaylist = link
+                        kind = .link
+                        address = link
+                        username = ""
+                        password = ""
+                        self.link = nil
+                    }
+                    .font(.footnote.weight(.semibold)).padding(.top, 2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(Color.gold.opacity(0.1), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
             }
             TextField("Name (optional)", text: $name).field()
             if let failure { Text(failure).font(.footnote).foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading) }
@@ -142,7 +191,11 @@ struct SourceForm: View {
             Text("Links and passwords are kept in this device’s Keychain.").font(.footnote).foregroundStyle(.secondary)
         }
         .padding(18)
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .onChange(of: address) { [address] new in
+            // Pasted, not typed: a typed link is only whole when it is added.
+            if new.count > address.count + 8 { recognise(new) }
+        }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.m3uPlaylist, .plainText, .data]) { result in
             switch result {
             case .success(let url):
@@ -153,6 +206,12 @@ struct SourceForm: View {
             }
         }
         .onAppear(perform: fill)
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: Trial.paste)) { note in
+            kind = .link
+            address = note.object as? String ?? ""
+        }
+        #endif
     }
 
     private var fileButton: some View {
@@ -178,10 +237,21 @@ struct SourceForm: View {
         name = e.name
         address = e.config["server"] as? String ?? ""
         username = e.config["username"] as? String ?? ""
-        kind = e.kind == "xtream" ? .login : e.kind == "stalker" ? .portal : e.config["path"] is String ? .file : .link
+        kind = e.kind == "xtream" ? .xtream : e.kind == "stalker" ? .portal : e.config["path"] is String ? .file : .link
+    }
+
+    /// Fills in the login when a link holds one.
+    private func recognise(_ text: String) {
+        guard editing == nil, text != asPlaylist, kind == .link || kind == .xtream, let found = XtreamLink(text) else { return }
+        link = text
+        kind = .xtream
+        address = found.server
+        username = found.username
+        password = found.password
     }
 
     private func save() {
+        recognise(address)
         let place = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let given = name.trimmingCharacters(in: .whitespaces)
         let host = URLComponents(string: place.contains("://") ? place : "http://\(place)")?.host
@@ -193,7 +263,7 @@ struct SourceForm: View {
         case .link:
             engineKind = "m3u"
             if !place.isEmpty { secret = ["url": place] }
-        case .login:
+        case .xtream:
             engineKind = "xtream"
             config["server"] = place
             config["username"] = username.trimmingCharacters(in: .whitespaces)
@@ -293,7 +363,7 @@ struct ImportCard: View {
             }
         }
         .padding(20)
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .task(id: phase) {
             guard phase == "ready", let close else { return }
             try? await Task.sleep(nanoseconds: 2_500_000_000)

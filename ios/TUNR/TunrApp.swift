@@ -81,9 +81,15 @@ struct RootView: View {
         .onAppear { look.tintWindows() }
         .task { await Prefs.shared.load() }
         .task { await library.load() }
+        .task { await Downloads.shared.start() }
         .onChange(of: phase) { phase in
             // iOS stops drawing for an app that is not in front.
-            if phase == .background { player.pause() }
+            if phase == .background {
+                player.pause()
+                Downloads.shared.leave()
+            } else if phase == .active {
+                Task { await Downloads.shared.back() }
+            }
         }
     }
 }

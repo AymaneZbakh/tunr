@@ -37,6 +37,8 @@ const dl = (over: Partial<DownloadView>): DownloadView => ({
   title: "A Movie",
   subtitle: "2024",
   poster: null,
+  language: null,
+  quality: null,
   state: "downloading",
   bytesTotal: 1000,
   bytesDone: 250,

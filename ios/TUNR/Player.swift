@@ -9,11 +9,15 @@ struct Playing: Equatable {
     let title: String
     let subtitle: String?
     let art: String?
+    /// Its download, when it plays from the device.
+    var file: Int?
+    /// The language a series is watched in, kept for the next episode.
+    var language: String?
 
     static func channel(_ c: Channel) -> Playing { Playing(kind: "channel", id: c.channelId, title: c.name, subtitle: c.category, art: c.logo) }
-    static func movie(_ t: Title) -> Playing { Playing(kind: "movie", id: t.id, title: t.title, subtitle: t.year.map(String.init), art: t.poster) }
-    static func episode(_ e: Episode, of t: Title, season: Int) -> Playing {
-        Playing(kind: "episode", id: e.episodeId, title: t.title, subtitle: "S\(season) E\(e.number) · \(e.title)", art: t.poster)
+    static func movie(_ t: Title, file: Int? = nil) -> Playing { Playing(kind: "movie", id: t.id, title: t.title, subtitle: t.year.map(String.init), art: t.poster, file: file) }
+    static func episode(_ e: Episode, of t: Title, season: Int, name: String? = nil, language: String? = nil, file: Int? = nil) -> Playing {
+        Playing(kind: "episode", id: e.episodeId, title: t.title, subtitle: "S\(season) E\(e.number) · \(name ?? e.title)", art: t.poster, file: file, language: language)
     }
 
     var live: Bool { kind == "channel" }
@@ -55,6 +59,8 @@ struct Playing: Equatable {
     private var attached = false
     private var around: [Channel] = []
     private var savedAt = -1.0
+    /// The version asked for, none for the best.
+    private var version: Int?
     private var turn = 0
     private var listening: AnyCancellable?
 
@@ -71,9 +77,9 @@ struct Playing: Equatable {
             state = s
             if let w = s.videoWidth, let h = s.videoHeight, h > 0 { surface.ratio = CGFloat(w) / CGFloat(h) }
             if s.phase == "playing" { failure = nil }
-            UIApplication.shared.isIdleTimerDisabled = s.phase == "playing" || s.busy
+            keepAwake()
             keepPlace(s, ended: ended)
-            if ended, now?.kind == "episode" { playNext() } else if ended, now?.kind == "movie" { stop() }
+            if ended, now?.kind == "episode" { playNext() } else if ended, now?.live == false { stop() }
         } else if event.name == "player://issue", let i = try? JSONDecoder().decode(PlaybackIssue.self, from: event.json) {
             if i.status == "failed" { failure = i.message }
         }
@@ -81,7 +87,7 @@ struct Playing: Equatable {
 
     func play(_ item: Playing, among channels: [Channel] = [], version: Int? = nil, fromStart: Bool = false) {
         if item.live, !channels.isEmpty { around = channels }
-        if item.isSame(as: now), failure == nil, version == nil, !fromStart {
+        if item.isSame(as: now), failure == nil, version == self.version, !fromStart {
             // Already playing, small: only made large again.
             expanded = true
             return
@@ -90,6 +96,7 @@ struct Playing: Equatable {
         turn += 1
         let mine = turn
         now = item
+        self.version = version
         state = nil
         failure = nil
         savedAt = -1
@@ -103,6 +110,10 @@ struct Playing: Equatable {
                     attached = true
                 }
                 guard mine == turn else { return }
+                if let file = item.file {
+                    try await Engine.run("download_play", ["id": file, "fromStart": fromStart])
+                    return
+                }
                 try await Engine.run("player_play_item", ["item": ["kind": item.kind, "id": item.id], "variant": version, "fromStart": fromStart])
             } catch let e as EngineFailure where e.kind == "cancelled" {
                 // Something else was asked for meanwhile.
@@ -112,7 +123,7 @@ struct Playing: Equatable {
         }
     }
 
-    func again() { if let now { play(now) } }
+    func again() { if let now { play(now, version: version) } }
 
     func stop() {
         if let s = state { keepPlace(s, ended: false, force: true) }
@@ -122,7 +133,13 @@ struct Playing: Equatable {
         state = nil
         failure = nil
         show(full: false)
-        UIApplication.shared.isIdleTimerDisabled = false
+        keepAwake()
+    }
+
+    /// The screen stays on while something plays, and while something downloads:
+    /// iOS stops an app once the device locks itself.
+    func keepAwake() {
+        UIApplication.shared.isIdleTimerDisabled = state?.phase == "playing" || state?.busy == true || Downloads.shared.active
     }
 
     func command(_ c: [String: Any]) {
@@ -161,7 +178,7 @@ struct Playing: Equatable {
 
     /// Saves where a film or episode is, every ten seconds and when it stops.
     private func keepPlace(_ s: PlayerState, ended: Bool, force: Bool = false) {
-        guard let now, !now.live, let duration = s.duration, duration > 0 else { return }
+        guard let now, ["movie", "episode"].contains(now.kind), let duration = s.duration, duration > 0 else { return }
         let position = ended ? duration : s.position ?? 0
         guard position > 5, ended || force || abs(position - savedAt) >= 10 else { return }
         savedAt = position
@@ -176,7 +193,17 @@ struct Playing: Equatable {
             let next: UpNext? = try? await Engine.call("episode_next", ["id": current.id])
             guard now == current else { return }
             if settings?.autoNextEpisode == true, let next {
-                play(Playing(kind: "episode", id: next.episodeId, title: current.title, subtitle: next.title, art: current.art))
+                // In the same language, when it has it.
+                var copy: EpisodeVersion?
+                if let language = current.language, let page: SeriesPage = try? await Engine.call("library_series_page", ["id": next.seriesId]) {
+                    copy = page.seasons.flatMap(\.episodes).first { $0.id == next.episodeId }?.version(in: language)
+                }
+                guard now == current else { return }
+                let file = Downloads.shared.file("episode", next.episodeId, language: copy?.language)
+                let large = expanded
+                play(Playing(kind: "episode", id: next.episodeId, title: current.title, subtitle: copy?.title ?? next.title, art: current.art, file: file, language: current.language),
+                     version: copy?.variantId)
+                show(full: large)
             } else {
                 stop()
             }
@@ -292,12 +319,70 @@ private struct PlayerNote: View {
     }
 }
 
+/// Where the position's thumb is while a finger moves it, and until the picture
+/// is there. What was asked for last is always done: the picture follows as soon
+/// as the finger rests, whether or not iOS tells that it was lifted.
+@MainActor final class Scrub: ObservableObject {
+    @Published private(set) var at: Double?
+    @Published private(set) var held = false
+    private var asked: Double?
+    private var resting: Task<Void, Never>?
+    private var going: Task<Void, Never>?
+
+    func hold(_ on: Bool) {
+        held = on
+        if !on { go() }
+    }
+
+    func move(to seconds: Double) {
+        at = seconds
+        going?.cancel()
+        resting?.cancel()
+        resting = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if !Task.isCancelled { go() }
+        }
+    }
+
+    func drop() {
+        resting?.cancel()
+        going?.cancel()
+        at = nil
+        asked = nil
+        held = false
+    }
+
+    private func go() {
+        resting?.cancel()
+        going?.cancel()
+        guard let to = at else { return }
+        let item = Player.shared.now
+        going = Task {
+            // The player refuses while it is connecting again: asked until it takes it.
+            for _ in 0 ..< 20 where asked != to && Player.shared.now == item {
+                if (try? await Engine.run("player_command", ["command": ["type": "seek", "seconds": to]])) != nil { asked = to } else { try? await Task.sleep(nanoseconds: 500_000_000) }
+                if Task.isCancelled { return }
+                guard Player.shared.now == item else { return drop() }
+            }
+            // The thumb stays until the picture is there, else it would jump back.
+            for _ in 0 ..< 80 {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                if Task.isCancelled { return }
+                guard let s = Player.shared.state else { break }
+                if !s.busy, abs((s.position ?? 0) - to) < 3 { break }
+            }
+            at = nil
+            asked = nil
+        }
+    }
+}
+
 struct FullPlayer: View {
     @EnvironmentObject private var player: Player
     @ObservedObject private var status = Player.shared.status
     @State private var controls = true
     @State private var menu: PlayerMenu.Page?
-    @State private var dragged: Double?
+    @StateObject private var scrub = Scrub()
 
     var body: some View {
         ZStack {
@@ -319,11 +404,12 @@ struct FullPlayer: View {
         .tint(.lamp)
         .statusBarHidden(!controls)
         .persistentSystemOverlays(controls ? .automatic : .hidden)
-        .task(id: "\(controls) \(player.state?.phase ?? "") \(dragged == nil) \(menu == nil)") {
-            guard controls, menu == nil, dragged == nil, player.state?.phase == "playing" else { return }
+        .task(id: "\(controls) \(player.state?.phase ?? "") \(scrub.held || scrub.at != nil) \(menu == nil)") {
+            guard controls, menu == nil, !scrub.held, scrub.at == nil, player.state?.phase == "playing" else { return }
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             if !Task.isCancelled { withAnimation { controls = false } }
         }
+        .onChange(of: player.now) { _ in scrub.drop() }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: Trial.openMenu)) { note in
             controls = true
@@ -371,24 +457,17 @@ struct FullPlayer: View {
                 RoundButton(icon: "xmark", label: "Stop") { player.stop() }
             }
             Spacer()
-            if let s = player.state, s.capabilities.seek, let duration = s.duration, duration > 0 {
-                let at = dragged ?? s.position ?? 0
+            if let s = player.state, s.capabilities.seek || scrub.at != nil, let duration = s.duration, duration > 0 {
+                let at = scrub.at ?? s.position ?? 0
                 HStack(spacing: 12) {
                     Text(clock(at)).font(.footnote.monospacedDigit())
-                    Slider(value: Binding(get: { min(at, duration) }, set: { dragged = $0 }), in: 0 ... duration) { editing in
-                        if !editing, let to = dragged {
-                            player.seek(to: to)
-                            Task {
-                                // Until the player says where it is now.
-                                try? await Task.sleep(nanoseconds: 700_000_000)
-                                dragged = nil
-                            }
-                        }
-                    }
-                    .accessibilityLabel("Position")
+                    Slider(value: Binding(get: { min(at, duration) }, set: { scrub.move(to: $0) }), in: 0 ... duration) { scrub.hold($0) }
+                        .frame(minHeight: 40)
+                        .onDisappear { scrub.hold(false) }
+                        .accessibilityLabel("Position")
                     Text(clock(duration)).font(.footnote.monospacedDigit())
                 }
-                .padding(.horizontal, 18).padding(.vertical, 8)
+                .padding(.horizontal, 18).padding(.vertical, 3)
                 .glass(in: Capsule())
             }
         }

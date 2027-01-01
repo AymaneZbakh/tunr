@@ -37,6 +37,11 @@ struct GridPage: View {
         }
         .miniPlayer(on: tab)
         .onChange(of: choice) { _ in path = NavigationPath() }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: Trial.openTitle)) { note in
+            if let t = note.object as? Title, t.kind == kind { path.append(t) }
+        }
+        #endif
         .task(id: Wanted(choice: choice, search: search, revision: library.revision)) {
             if !search.isEmpty { try? await Task.sleep(nanoseconds: 250_000_000) }
             guard !Task.isCancelled else { return }

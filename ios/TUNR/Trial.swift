@@ -6,6 +6,10 @@ import SwiftUI
 @MainActor enum Trial {
     /// Opens a page of the player's menu, as a tap would.
     static let openMenu = Notification.Name("trial.menu")
+    /// Puts a link in the address field, as pasting does.
+    static let paste = Notification.Name("trial.paste")
+    /// Opens a film's or series' page.
+    static let openTitle = Notification.Name("trial.title")
 
     static func runIfAsked() {
         guard let list = ProcessInfo.processInfo.environment["TUNR_TRIAL_LIST"] else { return }
@@ -97,12 +101,59 @@ import SwiftUI
         await say("slider: two quick moves work")
     }
 
+    private static func check(_ what: String, _ right: Bool) throws {
+        if !right { throw EngineFailure(kind: "trial", message: "wrong: \(what)") }
+    }
+
+    /// Links that hold an Xtream login, and links that do not. All made up.
+    private static func links() throws {
+        let found = XtreamLink(" http://tv.example:8080/box/get.php?username=ann&password=a%26b+c&type=m3u_plus&output=ts ")
+        try check("an Xtream link", found?.server == "http://tv.example:8080/box" && found?.username == "ann" && found?.password == "a&b c")
+        try check("an Xtream server", XtreamLink("https://tv.example/get.php?username=ann&password=b")?.server == "https://tv.example")
+        for plain in ["http://tv.example/list.m3u", "http://tv.example/get.php?username=ann", "http://tv.example/get.php?username=&password=b", "ftp://tv.example/get.php?username=a&password=b", "get.php", ""] {
+            try check("a link that is none", XtreamLink(plain) == nil)
+        }
+    }
+
+    /// Keeps a film on the device, plays it from there, and deletes it.
+    private static func download(_ m: Title) async throws {
+        let player = Player.shared
+        let downloads = Downloads.shared
+        let add: [String: Any?] = ["item": ["kind": "movie", "id": m.id], "variant": nil]
+        var refused = ""
+        do { try await downloads.run("download_add", add) } catch { refused = error.localizedDescription }
+        try check("saving was not refused before it is allowed: \(refused)", refused.hasPrefix("Saving is off"))
+        let sources: [SourceSaving] = try await Engine.call("media_sources")
+        for s in sources { try await Engine.run("media_source_set", ["providerId": s.providerId, "allowSaving": true, "maxConnections": nil]) }
+        try await downloads.run("download_add", add)
+        player.tab = .settings
+        player.settingsPath = [.downloads]
+        try await until("the download to begin", 20) { (downloads.of("movie", m.id)?.bytesDone ?? 0) > 0 }
+        try await downloads.run("download_pause", ["id": downloads.of("movie", m.id)?.id])
+        try await until("the download to pause", 10) { downloads.of("movie", m.id).map { $0.state == "paused" || $0.ready } == true }
+        await show("downloading")
+        if let d = downloads.of("movie", m.id), !d.ready { try await downloads.run("download_resume", ["id": d.id]) }
+        try await until("the download", 90) { downloads.of("movie", m.id)?.ready == true }
+        await show("downloaded")
+        guard let d = downloads.of("movie", m.id) else { return }
+        player.play(d.playing)
+        try await until("the downloaded film", 20) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 1 }
+        await say("downloaded \(Int(d.bytesDone)) bytes and played them")
+        player.stop()
+        await downloads.remove(d)
+        try check("the download was not deleted", downloads.items.isEmpty)
+        player.settingsPath = []
+    }
+
     private static func run(_ list: String) async throws {
         let player = Player.shared
         let library = Library.shared
         let prefs = Prefs.shared
         await wait(3)
         await show("empty")
+        try links()
+        NotificationCenter.default.post(name: paste, object: "http://tv.example:8080/get.php?username=ann&password=example&type=m3u_plus")
+        await show("xtream")
         await film("intro") {
             Look.shared.opening = true
             await wait(3)
@@ -182,6 +233,13 @@ import SwiftUI
         player.stop()
         player.tab = .series
         await show("series")
+        let all: Page<Series> = try await Engine.call("library_series", ["query": ["limit": 5]])
+        guard let s = all.items.first else { throw EngineFailure(kind: "trial", message: "no series") }
+        let page: SeriesPage = try await Engine.call("library_series_page", ["id": s.seriesId])
+        try check("the languages \(page.languages) of \(all.items.count) series", all.items.count == 1 && Set(page.languages) == ["en", "fr"])
+        NotificationCenter.default.post(name: openTitle, object: s.asTitle)
+        await show("languages")
+        try await download(m.asTitle)
         player.tab = .settings
         await show("settings")
         for (name, pane) in [("general", Pane.general), ("playback", .playback), ("guide", .guide), ("metadata", .metadata), ("privacy", .privacy),

@@ -6,7 +6,11 @@ export type DownloadView = { id: number,
 /**
  * What it is, while the title is still in the library.
  */
-item: ItemRef | null, title: string, subtitle: string | null, poster: string | null, state: DownloadState, bytesTotal: number | null, bytesDone: number, attempts: number, 
+item: ItemRef | null, title: string, subtitle: string | null, poster: string | null, 
+/**
+ * The version asked for, if one was.
+ */
+language: string | null, quality: string | null, state: DownloadState, bytesTotal: number | null, bytesDone: number, attempts: number, 
 /**
  * Why it is waiting or slowed down.
  */

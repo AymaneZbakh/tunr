@@ -184,8 +184,9 @@ pub const SAVING_OFF: &str =
     "Saving is off for the sources that offer this. If your subscription allows it, turn on saving for the source in Settings → Recordings.";
 
 /// The item's versions TUNR may save (enabled sources with saving allowed),
-/// best first, with their source.
-pub fn saving_variants(conn: &Connection, item: ItemRef) -> AppResult<Vec<(PlayableRef, String)>> {
+/// best first, with their source. Only those in `language` when it is offered,
+/// starting with the ones in `quality`.
+pub fn saving_variants(conn: &Connection, item: ItemRef, language: Option<&str>, quality: Option<&str>) -> AppResult<Vec<(PlayableRef, String)>> {
     use crate::ids::{ChannelVariantId, EpisodeVariantId, MovieVariantId};
     let mut allowed: HashMap<String, String> = HashMap::new();
     let mut stmt = conn.prepare(
@@ -198,7 +199,14 @@ pub fn saving_variants(conn: &Connection, item: ItemRef) -> AppResult<Vec<(Playa
     if allowed.is_empty() {
         return Ok(Vec::new());
     }
-    let out = crate::catalog::library::variants(conn, item)?
+    let mut versions = crate::catalog::library::variants(conn, item)?;
+    if language.is_some() && versions.iter().any(|v| v.language.as_deref() == language) {
+        versions.retain(|v| v.language.as_deref() == language);
+    }
+    if quality.is_some() {
+        versions.sort_by_key(|v| v.quality.as_deref() != quality);
+    }
+    let out = versions
         .into_iter()
         .filter_map(|v| {
             let provider = allowed.get(v.playlist_id.as_str())?.clone();
@@ -229,7 +237,18 @@ pub fn free_space(dir: &Path) -> Option<u64> {
     (ok != 0).then_some(avail)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "ios")]
+pub fn free_space(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let existing = dir.ancestors().find(|p| p.exists())?;
+    let path = std::ffi::CString::new(existing.as_os_str().as_bytes()).ok()?;
+    // SAFETY: the struct is plain data, zero-initialised, and filled by the call; `path` is NUL-terminated.
+    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    let ok = unsafe { libc::statvfs(path.as_ptr(), &mut s) };
+    (ok == 0).then(|| u64::from(s.f_bavail) * s.f_frsize as u64)
+}
+
+#[cfg(not(any(windows, target_os = "ios")))]
 pub fn free_space(_dir: &Path) -> Option<u64> {
     None
 }
@@ -417,6 +436,10 @@ impl MediaService {
     pub fn recover(&self) -> AppResult<(usize, usize)> {
         let now = now_ms();
         self.db.with_conn(|c| {
+            if cfg!(target_os = "ios") {
+                let dir = self.download_dir(&load_settings(c)?);
+                downloads::relocate(c, &dir)?;
+            }
             // Both are tried: trouble with one does not leave the other undone.
             let (downloads, recordings) = (downloads::recover(c), recordings::recover(c, now));
             Ok((downloads?, recordings?))

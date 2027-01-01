@@ -17,7 +17,16 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
-                Wordmark(height: 27).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 22).accessibilityAddTraits(.isHeader)
+                HStack {
+                    Wordmark(height: 27).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    NavigationLink(value: Pane.downloads) {
+                        Image(systemName: "arrow.down.circle").font(.title3).foregroundStyle(Color.gold).frame(width: 44, height: 44).glass(in: Circle()).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Downloads")
+                }
+                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 14)
                 if let h = home, !empty {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 28) {
@@ -42,6 +51,7 @@ struct HomeView: View {
             .navigationTitle("Home")
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Title.self) { TitlePage(title: $0) }
+            .navigationDestination(for: Pane.self) { _ in DownloadsPage() }
         }
         .miniPlayer(on: .home)
         .task(id: "\(library.revision) \(player.now == nil)") {

@@ -191,7 +191,7 @@ pub fn schedule(conn: &Connection, req: &RecordingRequest, settings: &MediaSetti
         .optional()?
         .ok_or_else(|| AppError::InvalidInput("that channel is no longer in the library".into()))?;
     let item = ItemRef { kind: ItemKind::Channel, id: req.channel_id };
-    let variants = super::saving_variants(conn, item)?;
+    let variants = super::saving_variants(conn, item, None, None)?;
     let Some((_, provider)) = variants.first() else {
         return Err(AppError::InvalidInput(super::SAVING_OFF.into()));
     };
@@ -242,7 +242,7 @@ pub fn schedule(conn: &Connection, req: &RecordingRequest, settings: &MediaSetti
         let mut same_source = 0u32;
         for (channel, _) in overlapping("")? {
             let Some(channel) = channel else { continue };
-            let theirs = super::saving_variants(conn, ItemRef { kind: ItemKind::Channel, id: channel })?;
+            let theirs = super::saving_variants(conn, ItemRef { kind: ItemKind::Channel, id: channel }, None, None)?;
             if theirs.first().is_some_and(|(_, p)| p == provider) {
                 same_source += 1;
             }
@@ -541,7 +541,7 @@ impl MediaService {
             if cancel.is_cancelled() {
                 return Err(Failure::Cancelled);
             }
-            let variants = self.db.read(move |c| super::saving_variants(c, ItemRef { kind: ItemKind::Channel, id: channel })).await?;
+            let variants = self.db.read(move |c| super::saving_variants(c, ItemRef { kind: ItemKind::Channel, id: channel }, None, None)).await?;
             if variants.is_empty() {
                 return Err(Failure::Permanent(super::SAVING_OFF.into()));
             }

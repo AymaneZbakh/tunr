@@ -142,6 +142,42 @@ async fn attach(app: &AppHandle, Layer { layer }: Layer) -> AppResult<crate::pla
     state.playback.attach_layer(app, layer, opts)
 }
 
+async fn play_download(app: &AppHandle, id: i64, from_start: bool) -> AppResult<String> {
+    use crate::media_commands::{saved_file, SavedKind};
+    let state = app.state::<AppState>();
+    let ticket = state.playback.begin_request();
+    let played = async {
+        let (path, title) = saved_file(&state, SavedKind::Download, id).await?;
+        let start = state
+            .db
+            .read(move |c| match crate::media::downloads::get(c, id)?.item.filter(|_| !from_start) {
+                Some(item) => crate::catalog::media::resume_start(c, item),
+                None => Ok(None),
+            })
+            .await?;
+        state.playback.halt(&ticket).await?;
+        state.media.release_playback(); // a file on the device uses no connection
+        let req = crate::playback::request::StreamRequest {
+            url: path.to_string_lossy().into_owned(),
+            user_agent: String::new(),
+            referrer: None,
+            headers: Vec::new(),
+            secret_headers: Vec::new(),
+            live: false,
+            alternates: Vec::new(),
+            scrub: Vec::new(),
+            title: title.clone(),
+        };
+        state.playback.play(&ticket, req, Vec::new(), start)?;
+        Ok(title)
+    }
+    .await;
+    if matches!(&played, Err(e) if !matches!(e, AppError::Cancelled)) {
+        state.playback.fail_request(&ticket);
+    }
+    played
+}
+
 fn read<T: DeserializeOwned>(args: &str) -> AppResult<T> {
     serde_json::from_str(args).map_err(|e| AppError::InvalidInput(format!("arguments: {e}")))
 }
@@ -162,6 +198,14 @@ macro_rules! dispatch {
                 struct Args { item: crate::catalog::library::ItemRef, variant: Option<i64>, from_start: Option<bool> }
                 let a: Args = read($args)?;
                 json(&crate::commands::player_play_item($app.clone(), $app.state(), a.item, a.variant, a.from_start).await?)
+            }
+            // A film or episode kept on the device, from where it was left.
+            "download_play" => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args { id: i64, from_start: bool }
+                let Args { id, from_start } = read($args)?;
+                json(&play_download($app, id, from_start).await?)
             }
             // An app on iOS cannot start itself again: the backup is put in place
             // the next time TUNR is opened.
@@ -232,6 +276,16 @@ async fn run(name: &str, args: &str) -> AppResult<String> {
         personal_commands::parental_categories();
         personal_commands::group_kinds_list();
         personal_commands::group_kind_set(playlist_id: PlaylistId, name: String, kind: Option<ContentKind>);
+        media_commands::media_settings_get();
+        media_commands::media_settings_set(settings: crate::media::MediaSettings);
+        media_commands::media_sources();
+        media_commands::media_source_set(provider_id: String, allow_saving: bool, max_connections: Option<u32>);
+        media_commands::downloads_list();
+        media_commands::download_add(item: ItemRef, variant: Option<i64>);
+        media_commands::download_pause(id: i64);
+        media_commands::download_resume(id: i64);
+        media_commands::download_cancel(id: i64);
+        media_commands::download_remove(id: i64, delete_file: bool);
         data_commands::providers_list();
         data_commands::provider_create(input: ProviderInput);
         data_commands::provider_update(id: ProviderId, input: ProviderInput);

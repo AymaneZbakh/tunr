@@ -19,7 +19,7 @@ import SwiftUI
 
 /// The pages of Settings.
 enum Pane: Hashable {
-    case general, playback, privacy, guide, metadata, storage, about
+    case downloads, general, playback, privacy, guide, metadata, storage, about
     case locked, groups, unmatched, licences
     case licence(URL)
 }
@@ -27,35 +27,43 @@ enum Pane: Hashable {
 struct SettingsView: View {
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
+    @EnvironmentObject private var look: Look
+    @ObservedObject private var downloads = Downloads.shared
     @State private var removing: Source?
     @State private var editing: Source?
 
     var body: some View {
         NavigationStack(path: $player.settingsPath) {
             SettingsPage("Settings") {
-                Section("Sources") {
-                    ForEach(library.sources) { source in
-                        row(source)
-                            .swipeActions {
-                                Button("Delete", role: .destructive) { removing = source }
-                                Button("Refresh") { Task { await library.refresh(source) } }.tint(.gold)
-                            }
+                Card("Sources") {
+                    ForEach(library.sources) { row($0) }
+                    Button { player.addingSource = true } label: {
+                        HStack(spacing: 14) {
+                            IconTile(icon: "plus")
+                            Text("Add a source")
+                        }
                     }
-                    Button("Add a source", systemImage: "plus") { player.addingSource = true }
-                    link("Playlist groups", "square.grid.2x2", .groups)
                 }
-                Section {
-                    link("General", "paintpalette", .general)
-                    link("Playback", "play.rectangle", .playback)
-                    link("TV guide", "calendar", .guide)
-                    link("Posters and ratings", "star", .metadata)
-                    link("Privacy and parental lock", "lock", .privacy)
-                    link("Storage and backups", "internaldrive", .storage)
-                    link("About", "info.circle", .about)
+                Card("Watching") {
+                    PaneLink(name: "Playback", note: "Picture, subtitles, language", icon: "play.rectangle.fill", pane: .playback)
+                    PaneLink(name: "Downloads", note: "Films and episodes on this device", icon: "arrow.down.circle.fill",
+                             value: downloads.items.isEmpty ? nil : String(downloads.items.count), pane: .downloads)
+                    PaneLink(name: "TV guide", note: "Guides and time correction", icon: "calendar", pane: .guide)
+                }
+                Card("Library") {
+                    PaneLink(name: "Playlist groups", note: "What is a channel, a film or a series", icon: "square.grid.2x2.fill", pane: .groups)
+                    PaneLink(name: "Posters and ratings", note: "Where titles are looked up", icon: "star.fill", pane: .metadata)
+                }
+                Card("This app") {
+                    PaneLink(name: "General", note: "Theme and motion", icon: "paintpalette.fill", value: Theme.named(look.theme).name, pane: .general)
+                    PaneLink(name: "Privacy", note: "History and parental lock", icon: "lock.fill", pane: .privacy)
+                    PaneLink(name: "Storage", note: "Space, upkeep and backups", icon: "internaldrive.fill", pane: .storage)
+                    PaneLink(name: "About", note: "Version and licences", icon: "info.circle.fill", pane: .about)
                 }
             }
             .navigationDestination(for: Pane.self) { pane in
                 switch pane {
+                case .downloads: DownloadsPage()
                 case .general: GeneralSettings()
                 case .playback: PlaybackSettings()
                 case .privacy: PrivacySettings()
@@ -71,7 +79,7 @@ struct SettingsView: View {
                     ScrollView {
                         Text((try? String(contentsOf: file, encoding: .utf8)) ?? "").font(.footnote.monospaced()).padding().textSelection(.enabled)
                     }
-                    .background(Color.ground)
+                    .background(Backdrop())
                 }
             }
         }
@@ -84,12 +92,9 @@ struct SettingsView: View {
         } message: { _ in Text("Its channels, movies and series leave your library, and its login is deleted from this device.") }
     }
 
-    private func link(_ name: String, _ icon: String, _ pane: Pane) -> some View {
-        NavigationLink(value: pane) { Label { Text(name) } icon: { Image(systemName: icon).foregroundStyle(Color.gold) } }
-    }
-
     private func row(_ source: Source) -> some View {
-        HStack {
+        HStack(spacing: 14) {
+            IconTile(icon: source.kind == "xtream" ? "server.rack" : source.kind == "stalker" ? "tv.fill" : source.config["path"] is String ? "doc.fill" : "link")
             VStack(alignment: .leading, spacing: 4) {
                 Text(source.name).foregroundStyle(source.enabled ? .primary : .secondary)
                 if let p = library.progress(of: source), p.running {
@@ -108,32 +113,15 @@ struct SettingsView: View {
                 Button(source.enabled ? "Turn off" : "Turn on", systemImage: "power") { Task { await library.turn(source, on: !source.enabled) } }
                 Button("Delete", systemImage: "trash", role: .destructive) { removing = source }
             } label: {
-                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44).accessibilityLabel("More for \(source.name)")
+                Image(systemName: "ellipsis").foregroundStyle(Color.gold).frame(width: 36, height: 44).contentShape(Rectangle())
+                    .accessibilityLabel("More for \(source.name)")
             }
+            .menuStyle(.button).buttonStyle(.plain)
         }
     }
 }
 
 /* ---------------------------------------------------------------- pieces */
-
-/// A list of settings in the theme's colours.
-struct SettingsPage<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
-
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    var body: some View {
-        List { Group { content }.listRowBackground(Color.surface) }
-            .scrollContentBackground(.hidden)
-            .background(Color.ground)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(title == "Settings" ? .large : .inline)
-    }
-}
 
 /// A row that does one thing, asking first when it removes something.
 private struct ActionRow: View {
@@ -178,26 +166,6 @@ private func removed(_ command: String, _ args: [String: Any?], _ what: String) 
     return "Removed \(n.formatted()) \(what)"
 }
 
-private struct Choices: View {
-    let name: String
-    let options: [(String, String)]
-    let value: String
-    let set: (String) -> Void
-
-    init(_ name: String, _ options: [(String, String)], _ value: String, _ set: @escaping (String) -> Void) {
-        self.name = name
-        self.options = options
-        self.value = value
-        self.set = set
-    }
-
-    var body: some View {
-        Picker(name, selection: Binding(get: { value }, set: set)) {
-            ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
-        }
-    }
-}
-
 @MainActor private func save(_ key: String) -> (String) -> Void { { v in Task { await Prefs.shared.set([key: v]) } } }
 
 private struct Switch: View {
@@ -231,7 +199,7 @@ private struct GeneralSettings: View {
 
     var body: some View {
         SettingsPage("General") {
-            Section {
+            Card("Theme") {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 12)], spacing: 12) {
                     ForEach(Theme.all) { theme in
                         Button { Task { await prefs.set(["theme": theme.id]) } } label: { sample(theme) }
@@ -240,9 +208,9 @@ private struct GeneralSettings: View {
                     }
                 }
                 .padding(.vertical, 8)
-            } header: { Text("Theme") } footer: { Text("Films and channels always play on black, whichever you choose.") }
+            } note: { Text("Films and channels always play on black, whichever you choose.") }
             if let s = prefs.now {
-                Section {
+                Card {
                     Choices("Motion", [("system", "Match this device"), ("full", "Always animate"), ("reduced", "Reduce motion")], s.motion, save("motion"))
                 }
             }
@@ -282,7 +250,7 @@ private struct PlaybackSettings: View {
     var body: some View {
         SettingsPage("Playback") {
             if let s = prefs.now {
-                Section("Playback") {
+                Card("Playback") {
                     Switch("Hardware decoding", s.hardwareDecoding, "hardwareDecoding")
                     Choices("Buffering", [("automatic", "Automatic"), ("lowLatency", "Low latency"), ("balanced", "Balanced"), ("stableConnection", "Stable connection")],
                             s.bufferProfile, save("bufferProfile"))
@@ -292,7 +260,7 @@ private struct PlaybackSettings: View {
                     Switch("Scene brightness analysis", s.dynamicPeak, "dynamicPeak")
                     Switch("Play the next episode", s.autoNextEpisode, "autoNextEpisode")
                 }
-                Section("Subtitles") {
+                Card("Subtitles") {
                     Switch("Always show subtitles", s.subtitlesAlways, "subtitlesAlways")
                     Choices("Language", Self.languages, s.subtitleLanguage ?? "none", language("subtitleLanguage"))
                     Choices("Size", [("small", "Small"), ("medium", "Medium"), ("large", "Large"), ("extraLarge", "Extra large")], s.subtitleStyle.size) { v in style { $0.size = v } }
@@ -300,7 +268,7 @@ private struct PlaybackSettings: View {
                     Choices("Background", [("outline", "Outline"), ("shadow", "Shadow"), ("box", "Dark box")], s.subtitleStyle.background) { v in style { $0.background = v } }
                     Toggle("Raise above the bottom edge", isOn: Binding(get: { s.subtitleStyle.raised }, set: { v in style { $0.raised = v } }))
                 }
-                Section {
+                Card("Versions and sources") {
                     Choices("Preferred language", Self.languages, s.preferredLanguage ?? "none", language("preferredLanguage"))
                     Choices("Preferred quality", [("auto", "Automatic"), ("best", "Highest"), ("fhd", "Full HD"), ("hd", "HD"), ("sd", "SD (saves data)")],
                             s.preferredQuality, save("preferredQuality"))
@@ -308,7 +276,7 @@ private struct PlaybackSettings: View {
                     Choices("Refresh after", [("6", "6 hours"), ("12", "12 hours"), ("24", "1 day"), ("72", "3 days"), ("168", "1 week")], String(s.refreshHours)) { v in
                         Task { await prefs.set(["refreshHours": Int(v) ?? 24]) }
                     }
-                } header: { Text("Versions and sources") } footer: {
+                } note: {
                     Text("When a title comes in several versions, TUNR shows it once and plays the one that matches these best.")
                 }
             }
@@ -338,7 +306,7 @@ private struct PrivacySettings: View {
 
     var body: some View {
         SettingsPage("Privacy") {
-            Section {
+            Card("Viewing activity") {
                 ActionRow(name: "Clear watch history", ask: "Resume points and watched marks are kept.", role: .destructive) {
                     try await removed("history_clear_kind", ["kind": nil], "entries")
                 }
@@ -348,8 +316,8 @@ private struct PrivacySettings: View {
                 ActionRow(name: "Clear recent searches") {
                     try await removed("search_forget", ["text": nil], "searches")
                 }
-            } header: { Text("Viewing activity") } footer: { Text("Kept only on this device. Nothing is sent anywhere.") }
-            Section {
+            } note: { Text("Kept only on this device. Nothing is sent anywhere.") }
+            Card("Parental lock") {
                 if let lock {
                     if !lock.pinSet {
                         code("New PIN, 4 to 8 digits", $pin)
@@ -365,10 +333,10 @@ private struct PrivacySettings: View {
                         Button("Change PIN") { run("parental_set_pin", ["current": pin, "pin": again]) }.disabled(pin.count < 4 || again.count < 4)
                         Button("Remove PIN", role: .destructive) { run("parental_remove_pin", ["current": pin]) }.disabled(pin.count < 4)
                     }
-                    if !lock.engaged { NavigationLink("Locked categories", value: Pane.locked) }
+                    if !lock.engaged { PaneLink(name: "Locked categories", pane: .locked) }
                 }
                 if let failure { Text(failure).font(.footnote).foregroundStyle(.orange) }
-            } header: { Text("Parental lock") } footer: {
+            } note: {
                 Text("Locked categories disappear everywhere and cannot be played until the PIN is entered. TUNR locks again each time it starts.")
             }
         }
@@ -401,7 +369,7 @@ private struct LockedCategories: View {
 
     var body: some View {
         let several = Set(categories.map(\.source)).count > 1
-        SettingsPage("Locked categories") {
+        SettingsPage("Locked categories", long: true) {
             ForEach(categories.filter { find.isEmpty || $0.name.localizedCaseInsensitiveContains(find) }) { c in
                 Toggle(isOn: Binding(get: { c.locked }, set: { set(c, $0) })) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -439,7 +407,7 @@ private struct GroupKinds: View {
     @State private var find = ""
 
     var body: some View {
-        SettingsPage("Playlist groups") {
+        SettingsPage("Playlist groups", long: true) {
             Section {
                 if !changed.isEmpty {
                     Button("Refresh now to apply", systemImage: "arrow.clockwise") {
@@ -482,7 +450,7 @@ private struct GuideSettings: View {
     var body: some View {
         SettingsPage("TV guide") {
             ForEach(guides) { guide($0) }
-            Section {
+            Card("Add a guide") {
                 TextField("Name (optional)", text: $name)
                 TextField("Address", text: $address, prompt: Text(verbatim: "https://example.com/guide.xml.gz"))
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -494,10 +462,10 @@ private struct GuideSettings: View {
                 }
                 .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
                 if let failure { Text(failure).font(.footnote).foregroundStyle(.orange) }
-            } header: { Text("Add a guide") } footer: {
+            } note: {
                 Text("XMLTV guides by address, next to the ones your sources have. Your source’s login is never sent to them.")
             }
-            Section {
+            Card("Time correction") {
                 ForEach(library.sources) { source in
                     ForEach(source.playlists) { p in
                         Choices(source.playlists.count > 1 ? "\(source.name) · \(p.name)" : source.name, offsets, String(p.epgOffsetMin)) { v in
@@ -508,8 +476,8 @@ private struct GuideSettings: View {
                         }
                     }
                 }
-            } header: { Text("Time correction") } footer: { Text("Shifts a source’s own programme times when they are off by a time zone.") }
-            Section { NavigationLink("Channels without a guide", value: Pane.unmatched) }
+            } note: { Text("Shifts a source’s own programme times when they are off by a time zone.") }
+            Card { PaneLink(name: "Channels without a guide", pane: .unmatched) }
         }
         .task {
             await read()
@@ -521,7 +489,7 @@ private struct GuideSettings: View {
     }
 
     private func guide(_ g: GuideSource) -> some View {
-        Section {
+        Card {
             Toggle(isOn: Binding(get: { g.enabled }, set: { update(g, enabled: $0) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(g.name)
@@ -568,7 +536,7 @@ private struct UnmatchedGuide: View {
     @State private var choosing: UnmatchedChannel?
 
     var body: some View {
-        SettingsPage("Channels without a guide") {
+        SettingsPage("Channels without a guide", long: true) {
             Section {
                 ForEach(found?.guideChannels == 0 ? [] : found?.items ?? []) { c in
                     VStack(alignment: .leading, spacing: 8) {
@@ -610,7 +578,7 @@ private struct GuideChooser: View {
 
     var body: some View {
         NavigationStack {
-            SettingsPage(channel.name) {
+            SettingsPage(channel.name, long: true) {
                 ForEach(found) { g in
                     Button {
                         use(g)
@@ -647,11 +615,11 @@ private struct MetadataSettings: View {
     var body: some View {
         SettingsPage("Posters and ratings") {
             if let s = prefs.now {
-                Section { Switch("Look titles up online", s.onlineMetadata, "onlineMetadata") } footer: {
+                Card { Switch("Look titles up online", s.onlineMetadata, "onlineMetadata") } note: {
                     Text("Sends movie and series titles and years to TVmaze and Wikidata, and to TMDB with your key. Never your login, playlist or viewing history.")
                 }
             }
-            Section {
+            Card("TMDB") {
                 if hasKey {
                     Text("Your key is in use").foregroundStyle(.secondary)
                     Button("Remove key", role: .destructive) { run("metadata_tmdb_remove_key", [:]) }
@@ -662,10 +630,10 @@ private struct MetadataSettings: View {
                     Link("Get a free key", destination: URL(string: "https://www.themoviedb.org/settings/api")!)
                 }
                 if let failure { Text(failure).font(.footnote).foregroundStyle(.orange) }
-            } header: { Text("TMDB") } footer: {
+            } note: {
                 Text("Kept in this device’s Keychain. This product uses the TMDB API but is not endorsed or certified by TMDB.")
             }
-            Section("Where it comes from") {
+            Card("Where it comes from") {
                 ForEach(sources) { s in
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
@@ -707,23 +675,24 @@ private struct StorageSettings: View {
     @State private var info: StorageInfo?
     @State private var backups: [Backup] = []
     @State private var restoring: Backup?
+    @State private var deleting: Backup?
     @State private var restored = false
     @State private var failure: String?
 
     var body: some View {
         SettingsPage("Storage") {
             if let i = info {
-                Section("Library") {
-                    figure("Database", bytesText(i.databaseBytes))
-                    figure("Can be freed", bytesText(i.reclaimableBytes))
-                    figure("Images", bytesText(i.imageBytes))
-                    figure("Channels", i.channels.formatted())
-                    figure("Movies", i.movies.formatted())
-                    figure("Series and episodes", "\(i.series.formatted()) · \(i.episodes.formatted())")
-                    figure("Guide programmes", i.programs.formatted())
+                Card("Library") {
+                    Fact("Database", bytesText(i.databaseBytes))
+                    Fact("Can be freed", bytesText(i.reclaimableBytes))
+                    Fact("Images", bytesText(i.imageBytes))
+                    Fact("Channels", i.channels.formatted())
+                    Fact("Movies", i.movies.formatted())
+                    Fact("Series and episodes", "\(i.series.formatted()) · \(i.episodes.formatted())")
+                    Fact("Guide programmes", i.programs.formatted())
                 }
             }
-            Section("Maintenance") {
+            Card("Maintenance") {
                 ActionRow(name: "Clear cached details", note: "Plots and episode lists, fetched again when needed.") {
                     try await done(removed("storage_clear_cache", [:], "entries"))
                 }
@@ -739,30 +708,26 @@ private struct StorageSettings: View {
                     return "Rebuilt"
                 }
             }
-            Section {
+            Card("Backups") {
                 ActionRow(name: "Back up now") {
                     let b: Backup = try await Engine.call("backup_create")
                     return try await done("Saved, \(bytesText(b.bytes))")
                 }
                 ForEach(backups) { b in
-                    Button { restoring = b } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(Date(timeIntervalSince1970: b.createdAt), format: .dateTime.day().month().year().hour().minute()).foregroundStyle(.primary)
-                            Text((b.beforeRestore ? "Before a restore · " : "") + bytesText(b.bytes)).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                    .swipeActions {
-                        Button("Delete", role: .destructive) {
-                            Task {
-                                try? await Engine.run("backup_delete", ["name": b.name])
-                                await read()
+                    HStack {
+                        Button { restoring = b } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(Date(timeIntervalSince1970: b.createdAt), format: .dateTime.day().month().year().hour().minute()).foregroundStyle(Color.primary)
+                                Text((b.beforeRestore ? "Before a restore · " : "") + bytesText(b.bytes)).font(.footnote).foregroundStyle(Color.secondary)
                             }
                         }
+                        Button("Delete this backup", systemImage: "trash") { deleting = b }
+                            .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Color.red).frame(width: 36, height: 44)
                     }
                 }
                 if let failure { Text(failure).font(.footnote).foregroundStyle(.orange) }
-            } header: { Text("Backups") } footer: {
-                Text("Sources, favourites, progress, history and settings. Passwords stay in the Keychain. Tap a backup to restore it, swipe to delete it.")
+            } note: {
+                Text("Sources, favourites, progress, history and settings. Passwords stay in the Keychain. Tap a backup to restore it.")
             }
         }
         .task { await read() }
@@ -777,12 +742,19 @@ private struct StorageSettings: View {
                 }
             }
         } message: { _ in Text("It replaces your library. The library you have now is kept as a backup.") }
+        .confirmationDialog("Delete this backup?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { b in
+            Button("Delete", role: .destructive) {
+                Task {
+                    try? await Engine.run("backup_delete", ["name": b.name])
+                    await read()
+                }
+            }
+        }
         .alert("Open TUNR again", isPresented: $restored) { Button("OK") {} } message: {
             Text("Close TUNR from the app switcher and open it again to finish the restore.")
         }
     }
-
-    private func figure(_ name: String, _ value: String) -> some View { LabeledContent(name) { Text(value).monospacedDigit() } }
 
     private func done(_ text: String) async throws -> String {
         await read()
@@ -802,23 +774,23 @@ private struct AboutSettings: View {
 
     var body: some View {
         SettingsPage("About") {
-            Section {
-                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-                LabeledContent("Build", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")
+            Card {
+                Fact("Version", Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                Fact("Build", Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")
                 if let d {
-                    LabeledContent("Video engine", value: d.playback.available ? "mpv \(d.playback.clientApi ?? "")" : d.playback.error ?? "Not loaded")
-                    LabeledContent("Library format", value: "\(d.schemaVersion)")
-                    LabeledContent("SQLite", value: d.sqliteVersion)
+                    Fact("Video engine", d.playback.available ? "mpv \(d.playback.clientApi ?? "")" : d.playback.error ?? "Not loaded")
+                    Fact("Library format", "\(d.schemaVersion)")
+                    Fact("SQLite", d.sqliteVersion)
                 }
             }
-            Section {
-                NavigationLink("Licences and notices", value: Pane.licences)
+            Card("Open-source software") {
+                PaneLink(name: "Licences and notices", pane: .licences)
                 Link("mpv", destination: URL(string: "https://mpv.io/")!)
                 Link("FFmpeg", destination: URL(string: "https://ffmpeg.org/legal.html")!)
-            } header: { Text("Open-source software") } footer: {
+            } note: {
                 Text("TUNR’s video engine is mpv and FFmpeg, used under the GNU Lesser General Public License 2.1.")
             }
-            Section("Data") {
+            Card("Data") {
                 Text("Series data and images from TVmaze, CC BY-SA 4.0.")
                 Text("Identification data from Wikidata, CC0.")
                 Text("With your own key: this product uses the TMDB API but is not endorsed or certified by TMDB.")
@@ -836,7 +808,7 @@ private struct Licences: View {
 
     var body: some View {
         SettingsPage("Licences") {
-            ForEach(files, id: \.self) { NavigationLink($0.deletingPathExtension().lastPathComponent, value: Pane.licence($0)) }
+            Card { ForEach(files, id: \.self) { PaneLink(name: $0.deletingPathExtension().lastPathComponent, pane: .licence($0)) } }
         }
     }
 }

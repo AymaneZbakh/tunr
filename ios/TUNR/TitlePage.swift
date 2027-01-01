@@ -8,6 +8,8 @@ struct TitlePage: View {
     @State private var series: SeriesPage?
     @State private var season: Int?
     @State private var version: Int?
+    /// The language a series' episodes are listed and played in.
+    @State private var language: String?
     @State private var favorite = false
     @State private var loadingEpisodes = false
     @State private var failure: String?
@@ -56,16 +58,17 @@ struct TitlePage: View {
         let resume = movie?.resume
         HStack(spacing: 12) {
             Button {
-                player.play(.movie(title), version: version)
+                play()
             } label: {
                 Label(resume == nil ? "Play" : "Resume", systemImage: "play.fill").frame(maxWidth: .infinity)
             }
             .mainButton()
+            DownloadButton(kind: "movie", id: title.id, version: version)
             favoriteButton
         }
         HStack(spacing: 12) {
             if resume != nil {
-                Button("From the start", systemImage: "arrow.counterclockwise") { player.play(.movie(title), version: version, fromStart: true) }
+                Button("From the start", systemImage: "arrow.counterclockwise") { play(fromStart: true) }
                     .sideButton()
             }
             if let versions = movie?.versions, versions.count > 1 {
@@ -82,6 +85,14 @@ struct TitlePage: View {
         }
     }
 
+    private var chosen: Version? { movie?.versions.first { $0.id == version } }
+
+    /// From the device when it is there, in the version asked for.
+    private func play(fromStart: Bool = false) {
+        let file = Downloads.shared.file("movie", title.id, language: chosen?.language, quality: chosen?.quality)
+        player.play(.movie(title, file: file), version: version, fromStart: fromStart)
+    }
+
     private var favoriteButton: some View {
         Button(favorite ? "Remove from favourites" : "Add to favourites", systemImage: favorite ? "heart.fill" : "heart") {
             Task {
@@ -92,38 +103,75 @@ struct TitlePage: View {
         .sideButton()
     }
 
+    /// The seasons with only the episodes offered in the language shown.
+    private func listed(in language: String?) -> [Season] {
+        (series?.seasons ?? []).compactMap { s in
+            let episodes = language == nil ? s.episodes : s.episodes.filter { $0.version(in: language) != nil }
+            return episodes.isEmpty ? nil : Season(seasonId: s.seasonId, number: s.number, name: s.name, episodes: episodes)
+        }
+    }
+
     @ViewBuilder private var episodes: some View {
-        let seasons = series?.seasons.filter { !$0.episodes.isEmpty } ?? []
+        let offered = series?.languages ?? []
+        // Always one language: a list mixing several means nothing.
+        let spoken = offered.count > 1 ? language.flatMap { offered.contains($0) ? $0 : nil } ?? offered[0] : nil
+        let seasons = listed(in: spoken)
         if seasons.isEmpty {
             if loadingEpisodes { ProgressView().frame(maxWidth: .infinity) } else if series != nil {
                 Text("No episodes are listed for this series.").foregroundStyle(.secondary)
             }
         } else {
             let current = seasons.first { $0.id == season } ?? seasons[0]
-            if seasons.count > 1 {
-                Menu {
-                    Picker("Season", selection: Binding(get: { current.id }, set: { season = $0 })) {
-                        ForEach(seasons) { Text($0.label).tag($0.id) }
+            HStack(spacing: 12) {
+                if seasons.count > 1 {
+                    Menu {
+                        Picker("Season", selection: Binding(get: { current.id }, set: { season = $0 })) {
+                            ForEach(seasons) { Text($0.label).tag($0.id) }
+                        }
+                    } label: {
+                        Label(current.label, systemImage: "chevron.down")
                     }
-                } label: {
-                    Label(current.label, systemImage: "chevron.down")
+                    .sideButton()
+                } else {
+                    Text(current.label).font(.title3.bold())
                 }
-                .sideButton()
-            } else {
-                Text(current.label).font(.title3.bold())
+                Spacer(minLength: 0)
+                if let spoken {
+                    Menu {
+                        Picker("Episodes in", selection: Binding(get: { spoken }, set: speak)) {
+                            ForEach(offered, id: \.self) { Text(languageName($0)).tag($0) }
+                        }
+                    } label: {
+                        Label(languageName(spoken), systemImage: "globe")
+                    }
+                    .sideButton()
+                    .accessibilityLabel("Language, \(languageName(spoken))")
+                }
             }
             LazyVStack(spacing: 14) {
                 ForEach(current.episodes) { episode in
-                    Button {
-                        player.play(.episode(episode, of: title, season: current.number))
-                    } label: { row(episode) }
-                    .buttonStyle(.plain)
+                    let copy = episode.version(in: spoken)
+                    HStack(spacing: 4) {
+                        Button {
+                            let file = Downloads.shared.file("episode", episode.id, language: spoken)
+                            player.play(.episode(episode, of: title, season: current.number, name: copy?.title, language: spoken, file: file), version: copy?.variantId)
+                        } label: { row(episode, name: copy?.title ?? episode.title) }
+                        .buttonStyle(.plain)
+                        DownloadButton(kind: "episode", id: episode.id, version: copy?.variantId, small: true)
+                    }
                 }
             }
         }
     }
 
-    private func row(_ e: Episode) -> some View {
+    private var languageKey: String { "series-language.\(title.id)" }
+
+    private func speak(_ l: String) {
+        language = l
+        UserDefaults.standard.set(l, forKey: languageKey)
+    }
+
+    private func row(_ e: Episode, name: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.07))
                 .frame(width: 124, height: 70)
@@ -132,7 +180,7 @@ struct TitlePage: View {
                 .overlay(alignment: .bottom) { if let p = e.progress, p > 0.01 { ProgressView(value: min(p, 1)).padding(5) } }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(e.number). \(e.title)").font(.subheadline.weight(.medium)).lineLimit(2)
+                Text("\(e.number). \(name)").font(.subheadline.weight(.medium)).lineLimit(2)
                 if let o = e.overview, !o.isEmpty { Text(o).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
             }
             Spacer(minLength: 0)
@@ -141,6 +189,8 @@ struct TitlePage: View {
     }
 
     private func load() async {
+        // The one chosen for this series last time, else the one preferred in Settings.
+        if language == nil { language = UserDefaults.standard.string(forKey: languageKey) ?? Prefs.shared.now?.preferredLanguage?.lowercased() }
         await read()
         // Details some sources only give one title at a time.
         if title.kind == .movie {

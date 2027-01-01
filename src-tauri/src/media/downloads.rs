@@ -75,6 +75,9 @@ pub struct DownloadView {
     pub title: String,
     pub subtitle: Option<String>,
     pub poster: Option<String>,
+    /// The version asked for, if one was.
+    pub language: Option<String>,
+    pub quality: Option<String>,
     pub state: DownloadState,
     #[ts(type = "number | null")]
     pub bytes_total: Option<i64>,
@@ -95,7 +98,7 @@ pub struct DownloadView {
     pub completed_at: Option<i64>,
 }
 
-const COLUMNS: &str = "id, movie_id, episode_id, title, subtitle, poster, state, bytes_total, bytes_done, attempts, waiting, error, path, created_at, completed_at";
+const COLUMNS: &str = "id, movie_id, episode_id, title, subtitle, poster, state, bytes_total, bytes_done, attempts, waiting, error, path, created_at, completed_at, language, quality";
 
 fn view(r: &rusqlite::Row<'_>) -> rusqlite::Result<DownloadView> {
     let movie: Option<i64> = r.get(1)?;
@@ -118,6 +121,8 @@ fn view(r: &rusqlite::Row<'_>) -> rusqlite::Result<DownloadView> {
         path,
         created_at: r.get(13)?,
         completed_at: r.get(14)?,
+        language: r.get(15)?,
+        quality: r.get(16)?,
     })
 }
 
@@ -176,10 +181,15 @@ fn describe(conn: &Connection, item: ItemRef) -> AppResult<(String, Option<Strin
     found.ok_or_else(|| AppError::InvalidInput("that title is no longer in the library".into()))
 }
 
-/// Adds a movie or episode to the queue.
-pub fn enqueue(conn: &Connection, item: ItemRef) -> AppResult<DownloadView> {
+/// Adds a movie or episode to the queue; `variant` is the version asked for
+/// (none: the best one).
+pub fn enqueue(conn: &Connection, item: ItemRef, variant: Option<i64>) -> AppResult<DownloadView> {
     let (title, subtitle, poster) = describe(conn, item)?;
-    if super::saving_variants(conn, item)?.is_empty() {
+    let (language, quality) = match variant {
+        Some(id) => crate::catalog::library::variants(conn, item)?.into_iter().find(|v| v.id == id).map(|v| (v.language, v.quality)).unwrap_or_default(),
+        None => (None, None),
+    };
+    if super::saving_variants(conn, item, language.as_deref(), quality.as_deref())?.is_empty() {
         return Err(AppError::InvalidInput(super::SAVING_OFF.into()));
     }
     if of_item(conn, item)?.is_some() {
@@ -191,9 +201,9 @@ pub fn enqueue(conn: &Connection, item: ItemRef) -> AppResult<DownloadView> {
     };
     let title = title.chars().take(300).collect::<String>();
     conn.execute(
-        "INSERT INTO downloads (movie_id, episode_id, title, subtitle, poster, position)
-         VALUES (?1, ?2, ?3, ?4, ?5, (SELECT coalesce(max(position), 0) + 1 FROM downloads))",
-        params![movie, episode, title, subtitle, poster],
+        "INSERT INTO downloads (movie_id, episode_id, title, subtitle, poster, language, quality, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, (SELECT coalesce(max(position), 0) + 1 FROM downloads))",
+        params![movie, episode, title, subtitle, poster, language, quality],
     )?;
     get(conn, conn.last_insert_rowid())
 }
@@ -202,6 +212,25 @@ pub fn enqueue(conn: &Connection, item: ItemRef) -> AppResult<DownloadView> {
 /// (their partial files are kept for resuming).
 pub fn recover(conn: &Connection) -> AppResult<usize> {
     Ok(conn.execute("UPDATE downloads SET state = 'queued', waiting = NULL, updated_at = unixepoch() WHERE state = 'downloading'", [])?)
+}
+
+/// Follows the app's folder when the system moved it, as iOS does with every
+/// update: files that are not where they were, but in `dir` under the same
+/// name, are found again.
+pub fn relocate(conn: &Connection, dir: &Path) -> AppResult<usize> {
+    let mut moved = 0;
+    for column in ["path", "part_path"] {
+        let rows: Vec<(i64, String)> = conn
+            .prepare(&format!("SELECT id, {column} FROM downloads WHERE {column} IS NOT NULL"))?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        for (id, old) in rows {
+            let old = Path::new(&old);
+            let Some(new) = old.file_name().map(|n| dir.join(n)).filter(|n| n != old && !old.exists() && n.exists()) else { continue };
+            moved += conn.execute(&format!("UPDATE downloads SET {column} = ?2 WHERE id = ?1"), params![id, new.to_string_lossy()])?;
+        }
+    }
+    Ok(moved)
 }
 
 /// Queued downloads ready to start: retries wait longer after each failure.
@@ -340,9 +369,14 @@ impl MediaService {
         let cancel = &run.cancel;
         let row = self.db.read(move |c| get(c, id)).await?;
         let item = row.item.ok_or_else(|| Failure::Permanent("this title is no longer in the library".into()))?;
-        let stored_part: Option<String> =
-            self.db.read(move |c| Ok(c.query_row("SELECT part_path FROM downloads WHERE id = ?1", [id], |r| r.get(0))?)).await?;
-        let variants = self.db.read(move |c| super::saving_variants(c, item)).await?;
+        let (stored_part, variants) = self
+            .db
+            .read(move |c| {
+                let (part, language, quality): (Option<String>, Option<String>, Option<String>) =
+                    c.query_row("SELECT part_path, language, quality FROM downloads WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                Ok((part, super::saving_variants(c, item, language.as_deref(), quality.as_deref())?))
+            })
+            .await?;
         if variants.is_empty() {
             return Err(Failure::Permanent(super::SAVING_OFF.into()));
         }
@@ -535,9 +569,9 @@ impl MediaService {
         Ok(())
     }
 
-    /// Queues a movie or episode.
-    pub async fn download_add(&self, item: ItemRef) -> AppResult<DownloadView> {
-        let v = self.db.call(move |c| enqueue(c, item)).await?;
+    /// Queues a movie or episode, in the version asked for.
+    pub async fn download_add(&self, item: ItemRef, variant: Option<i64>) -> AppResult<DownloadView> {
+        let v = self.db.call(move |c| enqueue(c, item, variant)).await?;
         self.publish("downloads");
         self.nudge();
         Ok(v)
