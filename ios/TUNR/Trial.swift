@@ -116,6 +116,8 @@ import SwiftUI
         guard prefs.now?.theme == "sand", prefs.now?.bufferProfile == "balanced" else { throw EngineFailure(kind: "trial", message: "settings were not saved") }
         await show("sand")
         guard player.settingsPath == [.general] else { throw EngineFailure(kind: "trial", message: "a new theme left the page") }
+        player.settingsPath = []
+        await show("sandback")
         player.tab = .movies
         await show("sandmovies")
         let backup: Backup = try await Engine.call("backup_create")
