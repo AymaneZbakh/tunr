@@ -42,7 +42,7 @@ struct SettingsView: View {
                             }
                     }
                     Button("Add a source", systemImage: "plus") { player.addingSource = true }
-                    NavigationLink(value: Pane.groups) { Label("Playlist groups", systemImage: "square.grid.2x2") }
+                    link("Playlist groups", "square.grid.2x2", .groups)
                 }
                 Section {
                     link("General", "paintpalette", .general)
@@ -85,7 +85,7 @@ struct SettingsView: View {
     }
 
     private func link(_ name: String, _ icon: String, _ pane: Pane) -> some View {
-        NavigationLink(value: pane) { Label(name, systemImage: icon) }
+        NavigationLink(value: pane) { Label { Text(name) } icon: { Image(systemName: icon).foregroundStyle(Color.gold) } }
     }
 
     private func row(_ source: Source) -> some View {

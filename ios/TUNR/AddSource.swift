@@ -26,16 +26,16 @@ enum PlaylistFile {
 /// The first page, while there is no source.
 struct WelcomePage: View {
     @EnvironmentObject private var library: Library
-    @State private var settings = false
+    @EnvironmentObject private var player: Player
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
                     VStack(spacing: 10) {
-                        Image(systemName: "play.tv.fill").font(.system(size: 52)).foregroundStyle(Color.gold).padding(.bottom, 4)
-                        Text(library.sources.isEmpty ? "Add your playlist" : "Getting your library ready").font(.largeTitle.bold())
-                        Text("TUNR plays the channels, movies and series of the playlist or account you already have.")
+                        Wordmark(height: 50).padding(.bottom, 22)
+                        Text(library.sources.isEmpty ? "Let’s get you watching" : "Getting your library ready").font(.title.bold())
+                        Text("Connect the playlist or account you already have.")
                             .foregroundStyle(.secondary)
                     }
                     .multilineTextAlignment(.center)
@@ -43,18 +43,19 @@ struct WelcomePage: View {
                         ImportCard(source: source) { library.welcoming = false }
                     } else {
                         SourceForm { _ in }
+                        Text("TUNR includes no channels of its own.").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 .padding(20).padding(.top, 12)
                 .frame(maxWidth: 560).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .background(alignment: .top) { Glow().frame(height: 520).offset(y: -120).ignoresSafeArea() }
             .background(Color.ground)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { settings = true } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { player.welcomeSettings = true } }
             }
         }
-        .sheet(isPresented: $settings) { SettingsView() }
     }
 }
 

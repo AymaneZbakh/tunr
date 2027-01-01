@@ -6,6 +6,7 @@ struct TunrApp: App {
     @StateObject private var player = Player.shared
     @StateObject private var library = Library.shared
     @StateObject private var look = Look.shared
+    @State private var opening = true
 
     var body: some Scene {
         WindowGroup {
@@ -16,6 +17,7 @@ struct TunrApp: App {
                     RootView()
                 }
             }
+            .overlay { if opening { Intro { opening = false } } }
             .environmentObject(player)
             .environmentObject(library)
             .environmentObject(look)
@@ -52,17 +54,22 @@ struct RootView: View {
             } else if library.welcoming {
                 WelcomePage()
             } else {
-                TabView(selection: $player.tab) {
-                    HomeView().tabItem { Label("Home", systemImage: "house") }.tag(Tab.home)
-                    LiveView().tabItem { Label("Live TV", systemImage: "tv") }.tag(Tab.live)
-                    GridPage(kind: .movie).tabItem { Label("Movies", systemImage: "film") }.tag(Tab.movies)
-                    GridPage(kind: .series).tabItem { Label("Series", systemImage: "rectangle.stack") }.tag(Tab.series)
-                    SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(Tab.settings)
+                WithSideMenu {
+                    TabView(selection: $player.tab) {
+                        HomeView().tabItem { Label("Home", systemImage: "house") }.tag(Tab.home)
+                        LiveView().tabItem { Label("Live TV", systemImage: "tv") }.tag(Tab.live)
+                        GridPage(kind: .movie).tabItem { Label("Movies", systemImage: "film") }.tag(Tab.movies)
+                        GridPage(kind: .series).tabItem { Label("Series", systemImage: "rectangle.stack") }.tag(Tab.series)
+                        SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(Tab.settings)
+                    }
                 }
             }
         }
         // Another theme draws every page again.
         .id(look.theme)
+        // Outside what a new theme draws again: opened from a page that is gone,
+        // it would lose the app's colours and show Apple's blue.
+        .sheet(isPresented: $player.welcomeSettings) { SettingsView().id(look.theme) }
         .overlay {
             ZStack {
                 if player.expanded { FullPlayer().transition(.move(edge: .bottom)) }
@@ -70,6 +77,7 @@ struct RootView: View {
             .animation(look.motion, value: player.expanded)
         }
         .ignoresSafeArea(.keyboard)
+        .onAppear { look.tintWindows() }
         .task { await Prefs.shared.load() }
         .task { await library.load() }
         .onChange(of: phase) { phase in

@@ -6,8 +6,13 @@ struct GridPage: View {
     @EnvironmentObject private var library: Library
     @StateObject private var movies = Pager<Movie>("library_movies")
     @StateObject private var series = Pager<Series>("library_series")
-    @State private var choice = Choice.all
+    @ObservedObject private var menu = SideMenu.shared
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var path = NavigationPath()
     @State private var search = ""
+
+    private var tab: Tab { kind == .movie ? .movies : .series }
+    private var choice: Choice { menu.choice(tab) }
 
     private struct Wanted: Equatable {
         let choice: Choice
@@ -20,15 +25,18 @@ struct GridPage: View {
     private var name: String { kind == .movie ? "Movies" : "Series" }
 
     var body: some View {
-        NavigationStack {
-            Categories(kind: kind.rawValue, all: "All \(name.lowercased())", choice: $choice) { grid }
+        NavigationStack(path: $path) {
+            grid
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .menuButton()
                 .background(Color.ground)
                 .navigationTitle(choice.name ?? (choice == .favorites ? "Favourites" : name))
                 .navigationBarTitleDisplayMode(.inline)
                 .searchable(text: $search, prompt: "Search \(name.lowercased())")
                 .navigationDestination(for: Title.self) { TitlePage(title: $0) }
         }
-        .miniPlayer(on: kind == .movie ? .movies : .series)
+        .miniPlayer(on: tab)
+        .onChange(of: choice) { _ in path = NavigationPath() }
         .task(id: Wanted(choice: choice, search: search, revision: library.revision)) {
             if !search.isEmpty { try? await Task.sleep(nanoseconds: 250_000_000) }
             guard !Task.isCancelled else { return }
@@ -46,7 +54,8 @@ struct GridPage: View {
             if loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { NothingHere(what: name.lowercased()) }
         } else {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 106, maximum: 180), spacing: 14)], spacing: 18) {
+                LazyVGrid(columns: [width == .regular ? GridItem(.adaptive(minimum: 148, maximum: 148), spacing: 16) : GridItem(.adaptive(minimum: 106, maximum: 180), spacing: 14)],
+                          alignment: .leading, spacing: 18) {
                     ForEach(titles) { title in
                         NavigationLink(value: title) { Poster(title: title) }
                             .buttonStyle(.plain)
@@ -58,6 +67,8 @@ struct GridPage: View {
                 }
                 .padding(16)
             }
+            // The menu beside them moves the posters, and never resizes or animates them.
+            .transaction { $0.animation = nil }
             .id(kind == .movie ? movies.list : series.list)
         }
     }

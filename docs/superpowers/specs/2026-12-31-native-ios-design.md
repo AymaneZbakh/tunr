@@ -12,12 +12,16 @@ inside the iPhone app, looked like a Windows app. Decided by the user: recreate 
 ## What a person sees
 - Apple's tab bar at its full size: Home, Live TV, Movies, Series, Settings. Real Liquid Glass from iOS 26,
   Apple's earlier material before that. iOS 16 or later.
-- Live TV, Movies, Series: a button at the top left opens the categories, a glass panel from the left.
-  Choosing one filters the page and closes it; on iPad it can stay open beside the page. Search at the top.
-- A channel plays at the top of Live TV with the list below; turning the phone fills the screen.
-- Films and series have a page of their own with Play or the episodes, and play full screen.
-- On other pages what plays shrinks to a small player above the tab bar.
-- Settings are the system's grouped lists; sources are added there.
+- TUNR's own logo: drawn stroke by stroke as the app opens, on the first page, on Home, at the top of the
+  left menu, and its t where a channel has no logo.
+- With no source, a first page that adds one (file, link, login, portal) and shows the import's progress.
+- Live TV, Movies, Series: a button at the top left opens the categories, a glass menu from the top of the
+  screen whose own button, as high as the first, closes it. An iPad's page moves over for it; on an iPhone
+  it slides over the page and leaves once a category is chosen. Posters keep their size. Search at the top.
+- Everything plays full screen; the arrow down leaves a small player above the tab bar, still playing.
+- The player's settings are a glass menu: audio, subtitles and their look, speed, picture size, HDR,
+  advanced, stream details; only what the stream has.
+- Settings are the system's grouped lists, with the Windows app's settings; sources are added there.
 
 ## How
 - `src-tauri/src/engine.rs`: commands by name with JSON, events back, images. No web page is opened.
@@ -26,8 +30,8 @@ inside the iPhone app, looked like a Windows app. Decided by the user: recreate 
 - `ios/TUNR/Trial.swift` + `scripts/ios/simulator.sh`: the app uses itself on a simulated iPhone.
 
 ## Not in the first version
-Programme guide grid, playlist files, picture-in-picture, sound in the background, downloads,
-recordings, casting, parental PIN, multi-view.
+Programme guide grid, picture-in-picture, sound in the background, downloads, recordings, casting,
+multi-view, subtitle files and addresses in the player.
 
 ## Constraints
 TLS checks stay on. No credentials in logs. No personal data in the repository or the app.

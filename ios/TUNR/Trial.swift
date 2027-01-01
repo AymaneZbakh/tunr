@@ -4,8 +4,8 @@ import SwiftUI
 /// The trial on a simulated iPhone (scripts/ios/simulator.sh): uses the app by
 /// itself and says how it went in the log. Not in the app people install.
 @MainActor enum Trial {
-    /// Opens the categories of Live TV, as a tap would.
-    static let openCategories = Notification.Name("trial.categories")
+    /// Opens a page of the player's menu, as a tap would.
+    static let openMenu = Notification.Name("trial.menu")
 
     static func runIfAsked() {
         guard let list = ProcessInfo.processInfo.environment["TUNR_TRIAL_LIST"] else { return }
@@ -34,11 +34,11 @@ import SwiftUI
     }
 
     /// Opens and closes a page's categories while it is filmed.
-    private static func filmCategories(_ kind: String) async {
-        await say("clip menu\(kind)")
+    private static func filmCategories() async {
+        await say("clip menumovie")
         await wait(2.5)
         for _ in 0 ..< 4 {
-            NotificationCenter.default.post(name: openCategories, object: kind)
+            SideMenu.shared.open.toggle()
             await wait(1)
         }
         await wait(2)
@@ -48,8 +48,19 @@ import SwiftUI
         let player = Player.shared
         let library = Library.shared
         let prefs = Prefs.shared
-        await wait(2)
+        await wait(8)
         await show("empty")
+        player.welcomeSettings = true
+        await wait(1)
+        player.settingsPath = [.general]
+        await wait(1)
+        await prefs.set(["theme": "forest"])
+        await show("firsttheme")
+        player.settingsPath = []
+        await show("firstback")
+        player.welcomeSettings = false
+        await prefs.set(["theme": "dark"])
+        await wait(1)
         // Kept and read as a file chosen in the Files app is.
         let picked = FileManager.default.temporaryDirectory.appendingPathComponent("picked.m3u")
         try Data("#EXTM3U\n#EXTINF:-1 group-title=\"Kids\",From a file\n\(list.replacingOccurrences(of: "list.m3u", with: "one.ts"))\n".utf8).write(to: picked)
@@ -70,9 +81,9 @@ import SwiftUI
         await show("home")
         player.tab = .live
         await show("live")
-        NotificationCenter.default.post(name: openCategories, object: "live")
+        SideMenu.shared.open = true
         await show("categories")
-        NotificationCenter.default.post(name: openCategories, object: "live")
+        SideMenu.shared.open = false
         player.play(.channel(channels[0]), among: channels)
         guard player.expanded else { throw EngineFailure(kind: "trial", message: "the channel did not open full screen") }
         try await until("the picture", 30) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 2 }
@@ -90,7 +101,7 @@ import SwiftUI
         player.show(full: false)
         player.tab = .movies
         await show("movies")
-        await filmCategories("movie")
+        await filmCategories()
         player.stop()
         let movies: Page<Movie> = try await Engine.call("library_movies", ["query": ["limit": 5]])
         guard let m = movies.items.first else { throw EngineFailure(kind: "trial", message: "no films") }
@@ -99,6 +110,16 @@ import SwiftUI
         player.seek(to: 60)
         try await until("the film further on", 20) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 61 }
         await show("film")
+        for (name, page) in [("menu", PlayerMenu.Page.main), ("menulook", .look), ("menudetails", .details)] {
+            NotificationCenter.default.post(name: openMenu, object: page)
+            await show(name)
+        }
+        NotificationCenter.default.post(name: openMenu, object: nil)
+        player.command(["type": "setSpeed", "speed": 1.5])
+        try await until("the speed", 5) { player.state?.speed == 1.5 }
+        player.resize("fill")
+        await show("filled")
+        player.resize("auto")
         player.show(full: false)
         await show("filmsmall")
         player.stop()

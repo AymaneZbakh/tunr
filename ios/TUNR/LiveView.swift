@@ -4,9 +4,11 @@ struct LiveView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
     @StateObject private var channels = Pager<Channel>("library_channels")
-    @State private var choice = Choice.all
+    @ObservedObject private var menu = SideMenu.shared
     @State private var search = ""
     @State private var guide: [Int: NowNext] = [:]
+
+    private var choice: Choice { menu.choice(.live) }
 
     private struct Wanted: Equatable {
         let choice: Choice
@@ -16,7 +18,9 @@ struct LiveView: View {
 
     var body: some View {
         NavigationStack {
-            Categories(kind: "live", all: "All channels", choice: $choice) { list }
+            list
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .menuButton()
             .background(Color.ground)
             .navigationTitle(choice.name ?? (choice == .favorites ? "Favourites" : "Live TV"))
             .navigationBarTitleDisplayMode(.inline)
@@ -36,6 +40,7 @@ struct LiveView: View {
         } else {
             List(channels.items) { channel in
                 row(channel)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                     .listRowBackground(player.now?.isChannel(channel.id) == true ? Color.gold.opacity(0.16) : Color.clear)
                     .swipeActions(edge: .trailing) {
                         Button(channel.favorite ? "Remove" : "Favourite", systemImage: channel.favorite ? "heart.slash" : "heart") { toggle(channel) }
@@ -46,6 +51,7 @@ struct LiveView: View {
                     }
             }
             .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, 44)
             .scrollContentBackground(.hidden)
             .id(channels.list)
             .task(id: channels.items.count) { await readGuide() }
@@ -56,23 +62,23 @@ struct LiveView: View {
         Button {
             player.play(.channel(channel), among: channels.items)
         } label: {
-            HStack(spacing: 14) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.07))
-                    .frame(width: 62, height: 46)
-                    .overlay { Artwork(url: channel.logo, width: 62, fit: true).padding(6) }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(channel.name).font(.body.weight(.medium)).lineLimit(1)
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.07))
+                    .frame(width: 44, height: 32)
+                    .overlay { Artwork(url: channel.logo, width: 44, fit: true, mark: true).padding(4) }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(channel.name).font(.subheadline.weight(.medium)).lineLimit(1)
                     if let now = guide[channel.id]?.now {
-                        Text(now.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                        ProgressView(value: now.passed).tint(.gold)
+                        Text(now.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     } else if let quality = channel.quality {
-                        Text(quality).font(.footnote).foregroundStyle(.secondary)
+                        Text(quality).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 0)
+                if let now = guide[channel.id]?.now { ProgressView(value: now.passed).tint(.gold).frame(width: 64) }
                 if channel.favorite { Image(systemName: "heart.fill").font(.footnote).foregroundStyle(Color.gold).accessibilityLabel("Favourite") }
             }
-            .frame(minHeight: 56)
+            .frame(minHeight: 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

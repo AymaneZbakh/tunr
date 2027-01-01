@@ -282,8 +282,20 @@ struct Track: Decodable, Identifiable {
 
 struct Capabilities: Decodable {
     let seek: Bool
+    let speed: Bool
     let audioTracks: Bool
     let subtitles: Bool
+    let video: Bool
+    let toneMapping: Bool
+}
+
+struct PictureSettings: Decodable {
+    let deinterlace: String
+    let toneMapping: String
+    let dynamicPeak: Bool
+    let bufferProfile: String
+    let subtitleStyle: SubtitleStyle
+    let hardwareDecoding: Bool
 }
 
 struct PlayerState: Decodable {
@@ -298,6 +310,17 @@ struct PlayerState: Decodable {
     let hwdec: String?
     let tracks: [Track]
     let capabilities: Capabilities
+    let picture: PictureSettings
+    let speed: Double
+    let videoFps: Double?
+    let videoCodec: String?
+    let audioCodec: String?
+    /// "FHD · 50 FPS": what the stream really is.
+    var quality: String? {
+        guard let w = videoWidth, let h = videoHeight else { return nil }
+        let size = w >= 3200 || h >= 1800 ? "4K" : w >= 1800 || h >= 1000 ? "FHD" : w >= 1200 || h >= 700 ? "HD" : "SD"
+        return videoFps.map { "\(size) · \(Int($0.rounded())) FPS" } ?? size
+    }
     var busy: Bool { ["resolving", "opening", "buffering", "seeking", "recovering"].contains(phase) }
 }
 

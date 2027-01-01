@@ -79,8 +79,13 @@ codesign -f -s - "$app"
 limit 60 xcrun simctl io "$phone" screenshot "$out/first.png" > /dev/null 2>&1 || true
 rm -f "$out/first.png"
 limit 120 xcrun simctl install "$phone" "$app"
+xcrun simctl io "$phone" recordVideo --codec h264 --force "$out/intro.mp4" > /dev/null 2>&1 & filming=$!
+sleep 3
 SIMCTL_CHILD_TUNR_VAULT=memory SIMCTL_CHILD_TUNR_TRIAL_LIST=http://127.0.0.1:8123/list.m3u \
   limit 90 xcrun simctl launch --stdout="$out/stdout.log" --stderr="$out/stderr.log" "$phone" app.tunr.player || echo "launch did not answer"
+sleep 5
+kill -INT $filming; wait $filming || true
+ffmpeg -v error -y -i "$out/intro.mp4" -vf "fps=8,scale=160:-1,tile=12x8" -frames:v 1 "$out/intro-frames.png" || true
 data=$(xcrun simctl get_app_container "$phone" app.tunr.player data)
 seen=0
 clips=0

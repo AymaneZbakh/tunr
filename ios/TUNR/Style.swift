@@ -36,8 +36,18 @@ struct Theme: Identifiable {
         UserDefaults.standard.set(theme, forKey: "theme")
         UserDefaults.standard.set(motion, forKey: "motion")
         Theme.current = .named(theme)
-        if self.theme != Theme.current.id { self.theme = Theme.current.id }
+        if self.theme != Theme.current.id {
+            self.theme = Theme.current.id
+            tintWindows()
+        }
         if moves != motion { moves = motion }
+    }
+
+    /// What the system colours by itself takes the theme's colour too.
+    func tintWindows() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.tintColor = UIColor(Theme.current.accent) }
+        }
     }
 
     /// How things slide in and out; nil when they should not.
@@ -50,6 +60,10 @@ extension Color {
     static var ground: Color { Theme.current.ground }
     static var surface: Color { Theme.current.surface }
     static var gold: Color { Theme.current.accent }
+    /// The accent over a picture, which is dark in every theme.
+    static var lamp: Color { Theme.current.light ? Theme.all[0].accent : Theme.current.accent }
+    /// The logo's letters.
+    static var ink: Color { Theme.current.light ? Color(red: 24 / 255, green: 22 / 255, blue: 18 / 255) : Color(red: 237 / 255, green: 234 / 255, blue: 227 / 255) }
 }
 
 extension View {
@@ -64,9 +78,9 @@ extension View {
 
     @ViewBuilder func mainButton() -> some View {
         if #available(iOS 26, *) {
-            buttonStyle(.glassProminent).controlSize(.large).foregroundStyle(Theme.current.light ? Color.white : Color.black)
+            buttonStyle(.glassProminent).controlSize(.large).modifier(MainText())
         } else {
-            buttonStyle(.borderedProminent).controlSize(.large).foregroundStyle(Theme.current.light ? Color.white : Color.black)
+            buttonStyle(.borderedProminent).controlSize(.large).modifier(MainText())
         }
     }
 
@@ -76,6 +90,15 @@ extension View {
         } else {
             buttonStyle(.bordered).controlSize(.large)
         }
+    }
+}
+
+/// The words of the main button, readable too while it cannot be used yet.
+private struct MainText: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(!enabled ? Color.primary.opacity(0.7) : Theme.current.light ? Color.white : Color.black)
     }
 }
 
@@ -121,12 +144,17 @@ struct Artwork: View {
     let url: String?
     let width: CGFloat
     let fit: Bool
+    /// Shows the logo's t when there is no picture.
+    let mark: Bool
     @State private var image: UIImage?
+    @State private var missing: Bool
 
-    init(url: String?, width: CGFloat = 200, fit: Bool = false) {
+    init(url: String?, width: CGFloat = 200, fit: Bool = false, mark: Bool = false) {
         self.url = url
         self.width = width
         self.fit = fit
+        self.mark = mark
+        _missing = State(initialValue: url?.isEmpty != false)
         // One already read is there at once, not a moment after its place.
         _image = State(initialValue: url.flatMap { Self.kept.object(forKey: Self.key($0, width)) })
     }
@@ -143,6 +171,8 @@ struct Artwork: View {
         ZStack {
             if let image {
                 Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill)
+            } else if mark, missing {
+                Mark()
             }
         }
         .task(id: url) { await load() }
@@ -152,8 +182,10 @@ struct Artwork: View {
     private func load() async {
         guard let url, !url.isEmpty else {
             image = nil
+            missing = true
             return
         }
+        missing = false
         let pixels = Int(width * 3)
         let key = Self.key(url, width)
         if let kept = Self.kept.object(forKey: key) {
@@ -161,9 +193,13 @@ struct Artwork: View {
             return
         }
         image = nil
-        guard let data = await Engine.image(url), !Task.isCancelled else { return }
-        let made = await Task.detached(priority: .utility) { Self.shrink(data, to: pixels) }.value
-        guard let made, !Task.isCancelled else { return }
+        let data = await Engine.image(url)
+        let made = await Task.detached(priority: .utility) { data.flatMap { Self.shrink($0, to: pixels) } }.value
+        guard !Task.isCancelled else { return }
+        guard let made else {
+            missing = true
+            return
+        }
         Self.kept.setObject(made, forKey: key, cost: Int(made.size.width * made.size.height * 4))
         image = made
     }

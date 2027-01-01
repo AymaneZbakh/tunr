@@ -16,7 +16,8 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            VStack(alignment: .leading, spacing: 0) {
+                Wordmark(height: 27).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 14).accessibilityAddTraits(.isHeader)
                 if let h = home, !empty {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 28) {
@@ -39,6 +40,7 @@ struct HomeView: View {
             }
             .background(Color.ground)
             .navigationTitle("Home")
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Title.self) { TitlePage(title: $0) }
         }
         .miniPlayer(on: .home)

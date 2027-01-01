@@ -38,6 +38,12 @@ struct Playing: Equatable {
     /// The picture covers the screen.
     @Published private(set) var expanded = false
 
+    /// The picture size chosen in the player's menu.
+    @Published private(set) var size = "auto"
+
+    /// Settings, opened from the first page.
+    @Published var welcomeSettings = false
+
     /// Where Settings is, kept when a new theme draws the pages again.
     @Published var settingsPath: [Pane] = []
 
@@ -63,6 +69,7 @@ struct Playing: Equatable {
             guard now != nil else { return }
             let ended = s.phase == "ended" && state?.phase != "ended"
             state = s
+            if let w = s.videoWidth, let h = s.videoHeight, h > 0 { surface.ratio = CGFloat(w) / CGFloat(h) }
             if s.phase == "playing" { failure = nil }
             UIApplication.shared.isIdleTimerDisabled = s.phase == "playing" || s.busy
             keepPlace(s, ended: ended)
@@ -130,6 +137,14 @@ struct Playing: Equatable {
         command(["type": kind == "audio" ? "selectAudio" : "selectSubtitle", "id": track.map { $0.id as Any } ?? NSNull()])
     }
 
+    /// The engine draws a 16:9 picture, which is not the screen's shape: filling
+    /// and stretching are done where it shows.
+    func resize(_ to: String) {
+        size = to
+        surface.size = to
+        command(["type": "setAspect", "aspect": to == "fill" ? "auto" : to])
+    }
+
     /// The channel before or after this one in the list it was chosen from.
     func zap(_ step: Int) {
         guard let now, let i = around.firstIndex(where: { now.isChannel($0.id) }) else { return }
@@ -186,14 +201,19 @@ final class VideoLayer: CAMetalLayer {
 /// starts: those of the small player would stay when made large.
 final class VideoSurface: UIView {
     private let video = VideoLayer()
-    private let size: CGSize
+    private let drawn: CGSize
+    /// The player's picture size; the small player always shows all of it.
+    var size = "auto" { didSet { setNeedsLayout() } }
+    var large = false { didSet { setNeedsLayout() } }
+    /// The video's own shape.
+    var ratio: CGFloat = 16 / 9 { didSet { if ratio != oldValue { setNeedsLayout() } } }
 
     var pointer: Int { Int(bitPattern: Unmanaged.passUnretained(video).toOpaque()) }
 
     init() {
         let screen = UIScreen.main.nativeBounds
         let height = min(min(screen.width, screen.height), max(screen.width, screen.height) * 9 / 16)
-        size = CGSize(width: (height * 16 / 9).rounded(), height: height.rounded())
+        drawn = CGSize(width: (height * 16 / 9).rounded(), height: height.rounded())
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
         backgroundColor = .black
         clipsToBounds = true
@@ -201,8 +221,8 @@ final class VideoSurface: UIView {
         video.framebufferOnly = true
         video.isOpaque = true
         video.contentsScale = 1
-        video.bounds = CGRect(origin: .zero, size: size)
-        video.drawableSize = size
+        video.bounds = CGRect(origin: .zero, size: drawn)
+        video.drawableSize = drawn
         layer.addSublayer(video)
     }
 
@@ -210,11 +230,20 @@ final class VideoSurface: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let width = min(bounds.width, bounds.height * 16 / 9)
+        var x = min(bounds.width / drawn.width, bounds.height / drawn.height)
+        var y = x
+        if large, size == "fill" {
+            // The video without its black bars covers the screen.
+            x = max(bounds.width / min(drawn.width, drawn.height * ratio), bounds.height / min(drawn.height, drawn.width / ratio))
+            y = x
+        } else if large, size == "stretch" {
+            x = bounds.width / drawn.width
+            y = bounds.height / drawn.height
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         video.position = CGPoint(x: bounds.midX, y: bounds.midY)
-        video.setAffineTransform(CGAffineTransform(scaleX: max(width, 1) / size.width, y: max(width, 1) * 9 / 16 / size.height))
+        video.setAffineTransform(CGAffineTransform(scaleX: max(x, 0.001), y: max(y, 0.001)))
         CATransaction.commit()
     }
 }
@@ -222,6 +251,7 @@ final class VideoSurface: UIView {
 /// Brings the picture here while this is where it shows.
 struct Picture: UIViewRepresentable {
     let active: Bool
+    var large = false
 
     func makeUIView(context: Context) -> UIView {
         let host = UIView()
@@ -233,6 +263,7 @@ struct Picture: UIViewRepresentable {
     func updateUIView(_ host: UIView, context: Context) {
         let surface = Player.shared.surface
         guard active, surface.superview !== host else { return }
+        surface.large = large
         surface.frame = host.bounds
         surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         host.addSubview(surface)
@@ -265,32 +296,62 @@ struct FullPlayer: View {
     @EnvironmentObject private var player: Player
     @ObservedObject private var status = Player.shared.status
     @State private var controls = true
-    @State private var choosing = false
+    @State private var menu: PlayerMenu.Page?
     @State private var dragged: Double?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            Picture(active: player.expanded).ignoresSafeArea()
+            Picture(active: player.expanded, large: true).ignoresSafeArea()
             Color.black.opacity(controls ? 0.35 : 0.001).ignoresSafeArea()
-                .onTapGesture { withAnimation { controls.toggle() } }
+                .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { if menu != nil { menu = nil } else { controls.toggle() } } }
                 .gesture(DragGesture(minimumDistance: 40).onEnded { if $0.translation.height > 90 { leave() } })
-            PlayerNote()
+            // In the middle of the screen, as the picture is, whatever the bars take.
+            ZStack {
+                PlayerNote()
+                if controls, menu == nil || UIDevice.current.userInterfaceIdiom == .pad { buttons.transition(.opacity) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
             if controls { bars }
         }
         .environment(\.colorScheme, .dark)
+        .tint(.lamp)
         .statusBarHidden(!controls)
         .persistentSystemOverlays(controls ? .automatic : .hidden)
-        .task(id: "\(controls) \(player.state?.phase ?? "") \(dragged == nil) \(choosing)") {
-            guard controls, !choosing, dragged == nil, player.state?.phase == "playing" else { return }
+        .task(id: "\(controls) \(player.state?.phase ?? "") \(dragged == nil) \(menu == nil)") {
+            guard controls, menu == nil, dragged == nil, player.state?.phase == "playing" else { return }
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             if !Task.isCancelled { withAnimation { controls = false } }
         }
-        .sheet(isPresented: $choosing) { TrackPicker().presentationDetents([.medium, .large]) }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: Trial.openMenu)) { note in
+            controls = true
+            menu = note.object as? PlayerMenu.Page
+        }
+        #endif
     }
 
     /// Down to the small player, which keeps playing.
     private func leave() { player.show(full: false) }
+
+    @ViewBuilder private var buttons: some View {
+        if player.failure == nil, player.state?.busy == false {
+            HStack(spacing: 34) {
+                if player.canZap {
+                    RoundButton(icon: "backward.end.fill", label: "Previous channel", size: 54) { player.zap(-1) }
+                } else if player.state?.capabilities.seek == true {
+                    RoundButton(icon: "gobackward.10", label: "Back 10 seconds", size: 54) { player.skip(-10) }
+                }
+                RoundButton(icon: player.state?.paused == true ? "play.fill" : "pause.fill", label: "Play or pause", size: 74) { player.togglePause() }
+                if player.canZap {
+                    RoundButton(icon: "forward.end.fill", label: "Next channel", size: 54) { player.zap(1) }
+                } else if player.state?.capabilities.seek == true {
+                    RoundButton(icon: "goforward.10", label: "Forward 10 seconds", size: 54) { player.skip(10) }
+                }
+            }
+        }
+    }
 
     private var bars: some View {
         VStack {
@@ -304,26 +365,10 @@ struct FullPlayer: View {
                 if player.now?.live == true, player.state?.phase == "playing" {
                     Text("Live").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3).background(.red, in: Capsule())
                 }
-                if player.state?.capabilities.audioTracks == true || player.state?.capabilities.subtitles == true {
-                    RoundButton(icon: "captions.bubble", label: "Audio and subtitles") { choosing = true }
+                RoundButton(icon: "slider.horizontal.3", label: "Player settings") {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { menu = menu == nil ? .main : nil }
                 }
                 RoundButton(icon: "xmark", label: "Stop") { player.stop() }
-            }
-            Spacer()
-            if player.failure == nil, player.state?.busy == false {
-                HStack(spacing: 34) {
-                    if player.canZap {
-                        RoundButton(icon: "backward.end.fill", label: "Previous channel", size: 54) { player.zap(-1) }
-                    } else if player.state?.capabilities.seek == true {
-                        RoundButton(icon: "gobackward.10", label: "Back 10 seconds", size: 54) { player.skip(-10) }
-                    }
-                    RoundButton(icon: player.state?.paused == true ? "play.fill" : "pause.fill", label: "Play or pause", size: 74) { player.togglePause() }
-                    if player.canZap {
-                        RoundButton(icon: "forward.end.fill", label: "Next channel", size: 54) { player.zap(1) }
-                    } else if player.state?.capabilities.seek == true {
-                        RoundButton(icon: "goforward.10", label: "Forward 10 seconds", size: 54) { player.skip(10) }
-                    }
-                }
             }
             Spacer()
             if let s = player.state, s.capabilities.seek, let duration = s.duration, duration > 0 {
@@ -349,51 +394,19 @@ struct FullPlayer: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 18).padding(.vertical, 12)
+        .overlay(alignment: .topTrailing) {
+            if menu != nil {
+                PlayerMenu(page: $menu)
+                    .padding(.top, 68).padding(.trailing, 18).padding(.bottom, 12)
+                    .transition(.scale(scale: 0.2, anchor: .topTrailing).combined(with: .opacity))
+            }
+        }
         .transition(.opacity)
     }
 
     private func clock(_ seconds: Double) -> String {
         let s = Int(max(seconds, 0))
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
-    }
-}
-
-private struct TrackPicker: View {
-    @EnvironmentObject private var player: Player
-    @ObservedObject private var status = Player.shared.status
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let tracks = player.state?.tracks ?? []
-        let audio = tracks.filter { $0.kind == "audio" }
-        let subtitles = tracks.filter { $0.kind == "sub" }
-        NavigationStack {
-            List {
-                if !audio.isEmpty {
-                    Section("Audio") { ForEach(audio) { t in choice(t.label, t.selected) { player.select(t, kind: "audio") } } }
-                }
-                if !subtitles.isEmpty {
-                    Section("Subtitles") {
-                        choice("Off", !subtitles.contains(where: \.selected)) { player.select(nil, kind: "sub") }
-                        ForEach(subtitles) { t in choice(t.label, t.selected) { player.select(t, kind: "sub") } }
-                    }
-                }
-            }
-            .navigationTitle("Audio and subtitles")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-    }
-
-    private func choice(_ name: String, _ on: Bool, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            HStack {
-                Text(name).foregroundStyle(.primary)
-                Spacer()
-                if on { Image(systemName: "checkmark").foregroundStyle(Color.gold) }
-            }
-        }
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
