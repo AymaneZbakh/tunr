@@ -258,6 +258,10 @@ import SwiftUI
         if UIDevice.current.userInterfaceIdiom == .phone {
             await turn(.landscapeRight)
             await show("guideside")
+            SideMenu.shared.open = true
+            await show("menuside")
+            SideMenu.shared.open = false
+            await wait(1)
             await turn(.portrait)
         }
         guard let past = rows.first(where: { $0.channelId == channels[0].id })?.programs.last(where: { $0.catchup && $0.endMs < now }) else {

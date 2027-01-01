@@ -28,7 +28,7 @@ inside the iPhone app, looked like a Windows app. Decided by the user: recreate 
 - Downloads: an arrow on films and episodes, a page from Home and Settings. Saving is allowed per source
   first. They go on while TUNR is open (and about half a minute after), and resume when it is back.
 - The position's thumb: the picture follows once the finger rests, and always when it is lifted.
-- Live TV has Channels and Guide: a timeline by channel, a week back and ahead, with replay where the source keeps programmes.
+- Live TV has Channels and Guide: a timeline by channel, a week back and ahead, each day with the night after it (to six), with replay where the source keeps programmes.
   Without a guide the page says why and how to add one.
 - The search stays at the top of Live TV, Movies and Series; its keyboard closes when something opens.
 

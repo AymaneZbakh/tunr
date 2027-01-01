@@ -23,12 +23,13 @@ struct GuideView: View {
     @State private var chosen: Chosen?
     @State private var unmatched: UnmatchedChannels?
 
-    /// From midnight to midnight: an hour more or less when the clocks change.
+    /// From midnight to six the next morning, so that an evening does not end at
+    /// midnight. An hour more or less when the clocks change.
     private var span: ClosedRange<Double> {
         let calendar = Calendar.current
         let from = calendar.date(byAdding: .day, value: day, to: calendar.startOfDay(for: now)) ?? now
         let to = calendar.date(byAdding: .day, value: 1, to: from) ?? from.addingTimeInterval(86_400)
-        return from.timeIntervalSince1970 * 1000 ... to.timeIntervalSince1970 * 1000
+        return from.timeIntervalSince1970 * 1000 ... (to.timeIntervalSince1970 + 21_600) * 1000
     }
 
     private var nothing: Bool { !programs.isEmpty && programs.values.allSatisfy(\.isEmpty) }

@@ -75,7 +75,9 @@ struct WithSideMenu<Pages: View>: View {
                     .padding(.leading, 10)
                     // As high as the page's own buttons, and above the tabs.
                     .padding(.top, -6).padding(.bottom, beside ? 0 : 56)
-                    .offset(x: shown ? 0 : -Self.place - 30)
+                    // Far enough for an iPhone held sideways, whose page starts
+                    // some way in, beside the camera.
+                    .offset(x: shown ? 0 : -Self.place - 110)
                     .allowsHitTesting(shown)
                     .accessibilityHidden(!shown)
             }

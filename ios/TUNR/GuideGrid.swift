@@ -7,7 +7,7 @@ struct GuideTimeline: UIViewRepresentable {
     /// Goes up with each other list, which starts at its top.
     let list: Int
     let programs: [Int: [GuideProgram]]
-    /// The day shown, from midnight to midnight, and the time, in milliseconds.
+    /// The day shown, with the night after it, and the time, in milliseconds.
     let day: ClosedRange<Double>
     let now: Double
     let playing: Int?
@@ -90,7 +90,7 @@ final class GuideGrid: UIScrollView {
         times.clipsToBounds = true
         clock.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         clock.textAlignment = .center
-        clock.textColor = .black
+        clock.textColor = Theme.current.light ? .white : .black
         clock.backgroundColor = UIColor(Color.gold)
         clock.layer.cornerRadius = 9
         clock.clipsToBounds = true
@@ -219,6 +219,8 @@ final class GuideGrid: UIScrollView {
         clock.text = clockText(now)
         let width = clock.intrinsicContentSize.width + 14
         clock.frame = CGRect(x: x(now) - left - width / 2, y: 8, width: width, height: 18)
+        // An hour half under the clock would only be in its way.
+        for l in hours.values { l.isHidden = !clock.isHidden && CGRect(origin: l.frame.origin, size: l.intrinsicContentSize).intersects(CGRect(x: clock.frame.minX - 4, y: 0, width: width + 8, height: Self.ruler)) }
     }
 
     private func block(_ key: String, _ c: Channel, _ p: GuideProgram) -> GuideBlock {
