@@ -45,6 +45,9 @@ class Files(http.server.SimpleHTTPRequestHandler):
         path = self.translate_path(self.path)
         if not os.path.isfile(path):
             return self.send_error(404)
+        # Some providers refuse a film asked for otherwise than players do.
+        if path.endswith("film.mp4") and not self.headers.get("Range"):
+            return self.send_error(406)
         size = os.path.getsize(path)
         part = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
         start = int(part[1]) if part else 0

@@ -212,6 +212,47 @@ async fn downloads_need_permission_and_a_direct_file() {
     assert_eq!(e.server.hits("/movie/2.m3u8"), 0, "refused before contacting the server");
 }
 
+/// Some providers answer 406 to a film asked for otherwise than players do:
+/// from its first byte, with the usual spelling of the header names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_asks_for_a_film_as_the_player_does() {
+    let body = content(5_000);
+    let served = body.clone();
+    let e = env(true, move |r| {
+        let spelled = |name: &str| r.headers.iter().any(|(k, _)| k == name);
+        if r.header("range").as_deref() != Some("bytes=0-") || !spelled("User-Agent") || !spelled("Accept") {
+            return Reply::status(406);
+        }
+        ranged(&served, r)
+    })
+    .await;
+    let d = e.media.download_add(movie_ref(&e, "Heat"), None).await.unwrap();
+    let done = run_downloads(&e, d.id).await;
+    assert_eq!(done.state, DownloadState::Completed, "{done:?}");
+    assert_eq!(std::fs::read(done.path.unwrap()).unwrap(), body);
+}
+
+/// And some do not know ranges at all: they are asked once more without one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_refuses_ranges_is_asked_without_one() {
+    for refusal in [406, 416] {
+        let body = content(5_000);
+        let served = body.clone();
+        let e = env(true, move |r| if r.header("range").is_some() { Reply::status(refusal) } else { Reply::bytes(200, served.clone()).header("Content-Type", "video/mp4") }).await;
+        let d = e.media.download_add(movie_ref(&e, "Heat"), None).await.unwrap();
+        let done = run_downloads(&e, d.id).await;
+        assert_eq!(done.state, DownloadState::Completed, "{refusal}: {done:?}");
+        assert_eq!(std::fs::read(done.path.unwrap()).unwrap(), body);
+    }
+    // A server that says no to both is not asked again.
+    let e = env(true, |_| Reply::status(406)).await;
+    let d = e.media.download_add(movie_ref(&e, "Heat"), None).await.unwrap();
+    let r = run_downloads(&e, d.id).await;
+    assert_eq!(r.state, DownloadState::Failed);
+    assert!(r.error.unwrap().contains("406"));
+    assert_eq!(e.server.hits("/movie/1.mp4"), 2, "once with a range, once without");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn downloads_resume_with_ranges_and_complete_only_when_whole() {
     let body = content(300_000);

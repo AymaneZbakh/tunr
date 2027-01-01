@@ -156,11 +156,43 @@ import SwiftUI
         await say("turned to \(Int(size.width))x\(Int(size.height))")
     }
 
+    /// An iPad is not turned by an app: Home as wide as on one held sideways, made to fit.
+    private static func wide(_ made: HomeContent) async {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let size = CGSize(width: 1180, height: 820)
+        let page = UIHostingController(rootView: HomeView().environmentObject(Player.shared).environmentObject(Library.shared).environmentObject(Look.shared)
+            .environment(\.horizontalSizeClass, .regular).tint(Theme.named(Look.shared.theme).accent))
+        let holder = UIViewController()
+        holder.view.backgroundColor = .black
+        holder.addChild(page)
+        holder.view.addSubview(page.view)
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .dark
+        window.rootViewController = holder
+        window.windowLevel = .alert
+        window.isHidden = false
+        let scale = window.bounds.width / size.width
+        page.view.bounds = CGRect(origin: .zero, size: size)
+        page.view.center = CGPoint(x: window.bounds.midX, y: 200 + size.height * scale / 2)
+        page.view.transform = CGAffineTransform(scaleX: scale, y: scale)
+        page.didMove(toParent: holder)
+        await wait(4)
+        NotificationCenter.default.post(name: madeHome, object: made)
+        await wait(2)
+        await show("homeside")
+        await wait(8)
+        await show("homesidenext")
+        window.isHidden = true
+        window.rootViewController = nil
+    }
+
     private static func homes() async throws {
         let player = Player.shared
         player.tab = .home
         await wait(2)
         await show("homewatched")
+        scroll(to: 330)
+        await show("homeratings")
         scroll(to: 700)
         await show("homesets")
         scroll(to: 0)
@@ -175,13 +207,15 @@ import SwiftUI
             await show(name)
         }
         scroll(to: 0)
-        await turn(.landscapeRight)
-        await show("homeside")
-        await wait(9)
-        await show("homesidenext")
-        scroll(to: 700)
-        await show("homesiderows")
-        await turn(.portrait)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            await wide(made)
+        } else {
+            await turn(.landscapeRight)
+            await show("homeside")
+            await wait(9)
+            await show("homesidenext")
+            await turn(.portrait)
+        }
         NotificationCenter.default.post(name: madeHome, object: made.top)
         await show("homeset")
         NotificationCenter.default.post(name: madeHome, object: nil)

@@ -28,6 +28,9 @@ pub fn client() -> AppResult<Client> {
         .referer(false)
         .no_gzip()
         .no_deflate()
+        // As the media engine asks: some providers refuse anything else.
+        .http1_only()
+        .http1_title_case_headers()
         .build()?)
 }
 
@@ -94,6 +97,7 @@ pub fn status_failure(status: StatusCode) -> Failure {
         401 => Failure::Permanent(format!("The source refused access (HTTP {code})")),
         403 => Failure::Refused(format!("The source refused access (HTTP {code})")),
         404 | 410 => Failure::Refused(format!("The source no longer has this stream (HTTP {code})")),
+        406 => Failure::Refused(format!("The source would not hand this file over for saving (HTTP {code})")),
         408 | 429 | 500..=599 => Failure::Transient(format!("The server answered HTTP {code}")),
         _ => Failure::Refused(format!("The server answered HTTP {code}")),
     }

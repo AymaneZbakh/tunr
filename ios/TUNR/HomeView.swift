@@ -21,6 +21,10 @@ struct HomeView: View {
     @State private var movies: [Title] = []
     @State private var series: [Title] = []
     @State private var because: String?
+    @ObservedObject private var prefs = Prefs.shared
+    /// The user's TMDB key is there: the only rating service for movies.
+    @State private var hasKey = true
+    @AppStorage("home-ratings-hidden") private var ratingsHidden = false
     /// Goes up when titles were identified: they have posters and ratings now.
     @State private var identified = 0
     private static let found = Engine.events.filter { $0.name == "metadata://updated" }.debounce(for: .seconds(3), scheduler: DispatchQueue.main)
@@ -41,7 +45,7 @@ struct HomeView: View {
                             if h.featured.isEmpty {
                                 brand.padding(.top, top + 6)
                             } else {
-                                Hero(items: h.featured, screen: CGSize(width: place.size.width, height: place.size.height + top), top: top,
+                                Hero(items: h.featured, screen: CGSize(width: place.size.width, height: place.size.height + top), top: top, inset: place.safeAreaInsets.leading > 0,
                                      seen: player.tab == .home && !player.expanded && path.isEmpty)
                                     .overlay(alignment: .top) { brand.padding(.top, top + 6) }
                             }
@@ -77,13 +81,14 @@ struct HomeView: View {
             .navigationDestination(for: Pane.self) { _ in DownloadsPage() }
         }
         .miniPlayer(on: .home)
-        .task(id: "\(library.revision) \(player.now == nil) \(identified)") { await read() }
+        .task(id: "\(library.revision) \(player.now == nil) \(identified) \(prefs.now?.onlineMetadata == true)") { await read() }
         .onReceive(Self.found) { _ in identified += 1 }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: Trial.madeHome)) { note in
             if let h = note.object as? HomeContent { home = h }
             if let s = note.object as? TitleSet { path.append(s) }
             if note.object == nil { path = NavigationPath() }
+            if let hidden = note.object as? Bool { ratingsHidden = hidden }
         }
         #endif
     }
@@ -110,6 +115,7 @@ struct HomeView: View {
             if h.recentMovies.isEmpty, let p: Page<Movie> = try? await Engine.call("library_movies", query) { films = p.items.map(\.asTitle) }
             if h.recentSeries.isEmpty, let p: Page<Series> = try? await Engine.call("library_series", query) { shows = p.items.map(\.asTitle) }
             totals = try? await Engine.call("library_totals")
+            hasKey = (try? await Engine.call("metadata_tmdb_configured")) ?? true
             movies = films
             series = shows
             home = h
@@ -135,8 +141,8 @@ struct HomeView: View {
         saved = (films?.items.map(\.asTitle) ?? []) + (shows?.items.map(\.asTitle) ?? [])
         collections = (try? await Engine.call("discover_home")) ?? []
         // Looked up before the rest of the library.
-        let shown = h.featured + (h.top?.items ?? []) + h.continueMovies + h.continueSeries + h.recentMovies + h.recentSeries
-        try? await Engine.run("metadata_prioritize", ["targets": shown.prefix(200).map { ["kind": $0.kind, "id": $0.id] as [String: Any] }])
+        let shown = (h.featured + (h.top?.items ?? []) + h.continueMovies + h.continueSeries + h.recentMovies + h.recentSeries).map(\.asTitle) + movies + series + saved
+        try? await Engine.run("metadata_prioritize", ["targets": shown.prefix(200).map { ["kind": $0.kind.rawValue, "id": $0.id] as [String: Any] }])
     }
 
     /* -------------------------------------------------------------- rows */
@@ -150,7 +156,7 @@ struct HomeView: View {
         }
         resumeRow("Continue watching movies", "Pick up where you stopped", h.continueMovies, wide: wide)
         resumeRow("Continue watching series", "The episode you are on", h.continueSeries, wide: wide)
-        if let top = h.top, !top.items.isEmpty { ranked(top) }
+        if let top = h.top, !top.items.isEmpty { ranked(top) } else if !ratingsHidden, let s = prefs.now { ratings(on: s.onlineMetadata) }
         if !others.isEmpty { section("Favourite channels", "Your saved live channels", all: .live) { channelGrid(others, wide: wide) } }
         becauseRow(h)
         posterRow("New movies", count(totals?.movies, "movie", "movies"), h.recentMovies.map(\.asTitle), all: .movies)
@@ -304,6 +310,39 @@ struct HomeView: View {
             }
             if let credit = set.attribution { Text(credit).font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 16) }
         }
+    }
+
+    /// In the place of the Top 10 while no titles are rated: why, and what to do.
+    private func ratings(on: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                Label("Top 10 and ratings", systemImage: "star.fill").font(.headline).labelStyle(Tight()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { ratingsHidden = true } label: {
+                    Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).padding(.top, -12).padding(.trailing, -12)
+                .accessibilityLabel("Hide")
+            }
+            Text(!on ? "Your Top 10 is made from ratings found online. TUNR sends movie and series titles and years to TVmaze and Wikidata, and to TMDB if you add a key. Never your login, playlist or viewing history."
+                : hasKey ? "TUNR is looking your titles up. The Top 10 shows once five of them have a rating."
+                : "TUNR is looking your series up. Movies are rated by TMDB, which needs a free key. The Top 10 shows once five titles have a rating.")
+                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                if !on { Button("Turn on") { Task { await prefs.set(["onlineMetadata": true]) } }.mainButton() }
+                if !hasKey {
+                    Button("Add TMDB key") {
+                        player.settingsPath = [.metadata]
+                        player.tab = .settings
+                    }
+                    .sideButton()
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: 640, alignment: .leading)
+        .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.horizontal, 16)
     }
 
     /// Every "Because you watched" row as one, with the title it is based on to choose.

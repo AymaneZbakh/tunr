@@ -421,7 +421,12 @@ impl MediaService {
         let part = stored_part.map_or_else(|| dir.join(format!("{stem}.{ext}.tunr-{id}.part")), PathBuf::from);
         let existing = tokio::fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0);
 
-        let opened = fetch::open(&self.http, &req, url.as_str(), (existing > 0).then_some(existing), cancel).await?;
+        // From its first byte, as the player asks: some providers refuse a film
+        // asked for without a range, and a few refuse the range.
+        let mut opened = fetch::open(&self.http, &req, url.as_str(), Some(existing), cancel).await?;
+        if existing == 0 && matches!(opened.resp.status(), StatusCode::BAD_REQUEST | StatusCode::NOT_ACCEPTABLE | StatusCode::RANGE_NOT_SATISFIABLE) {
+            opened = fetch::open(&self.http, &req, url.as_str(), None, cancel).await?;
+        }
         let resp = opened.resp;
         let (start, total) = match resp.status() {
             StatusCode::PARTIAL_CONTENT => {

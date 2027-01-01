@@ -83,6 +83,8 @@ struct Hero: View {
     let screen: CGSize
     /// What the clock and, on an iPad, the tabs cover.
     let top: CGFloat
+    /// An iPhone on its side keeps the page off its edges: the picture fades out before them.
+    let inset: Bool
     /// Nothing else is in front of it.
     let seen: Bool
     @EnvironmentObject private var look: Look
@@ -96,7 +98,7 @@ struct Hero: View {
         ZStack {
             ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
                 let on = i == current
-                Slide(item: item, size: CGSize(width: screen.width, height: height), top: top, roomy: roomy, near: on || i == (current + 1) % items.count)
+                Slide(item: item, size: CGSize(width: screen.width, height: height), top: top, inset: inset, roomy: roomy, near: on || i == (current + 1) % items.count)
                     .opacity(on ? 1 : 0)
                     .allowsHitTesting(on)
                     .accessibilityHidden(!on)
@@ -142,6 +144,7 @@ private struct Slide: View {
     let item: DiscoverItem
     let size: CGSize
     let top: CGFloat
+    let inset: Bool
     let roomy: Bool
     /// Shown, or next: its picture is read.
     let near: Bool
@@ -191,6 +194,11 @@ private struct Slide: View {
             if roomy {
                 LinearGradient(stops: [.init(color: .ground.opacity(0.95), location: 0), .init(color: .ground.opacity(0.8), location: 0.34),
                                        .init(color: .ground.opacity(0.22), location: 0.68), .init(color: .ground.opacity(0.06), location: 1)],
+                               startPoint: .leading, endPoint: .trailing)
+            }
+            if inset {
+                LinearGradient(stops: [.init(color: .ground, location: 0), .init(color: .ground.opacity(0), location: 0.06),
+                                       .init(color: .ground.opacity(0), location: 0.84), .init(color: .ground, location: 1)],
                                startPoint: .leading, endPoint: .trailing)
             }
             LinearGradient(stops: [.init(color: .ground.opacity(0), location: 0.5), .init(color: .ground.opacity(0.7), location: 0.8), .init(color: .ground, location: 1)],
