@@ -68,7 +68,9 @@ struct RootView: View {
         .id(look.theme)
         // Outside what a new theme draws again: opened from a page that is gone,
         // it would lose the app's colours and show Apple's blue.
-        .sheet(isPresented: $player.welcomeSettings) { SettingsView().id(look.theme) }
+        .sheet(isPresented: $player.welcomeSettings) {
+            SettingsView().id(look.theme).tint(Theme.named(look.theme).accent)
+        }
         .overlay {
             ZStack {
                 if player.expanded { FullPlayer().transition(.move(edge: .bottom)) }

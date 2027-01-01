@@ -57,7 +57,8 @@ struct WithSideMenu<Pages: View>: View {
 
     var body: some View {
         let beside = width == .regular && UIDevice.current.userInterfaceIdiom == .pad
-        let shown = menu.open && SideMenu.kind(player.tab) != nil
+        let has = SideMenu.kind(player.tab) != nil
+        let shown = menu.open && has
         ZStack(alignment: .leading) {
             Color.ground.ignoresSafeArea()
             pages.padding(.leading, shown && beside ? Self.place : 0)
@@ -66,13 +67,17 @@ struct WithSideMenu<Pages: View>: View {
                     .onTapGesture { menu.open = false }
                     .accessibilityLabel("Close categories").accessibilityAddTraits(.isButton)
             }
-            if shown {
+            // Always there, beyond the edge while closed: glass that is taken away
+            // vanishes at once instead of sliding out with the page.
+            if has {
                 MenuPanel(tab: player.tab, beside: beside)
                     .frame(width: Self.place - 10)
                     .padding(.leading, 10)
                     // As high as the page's own buttons, and above the tabs.
                     .padding(.top, -6).padding(.bottom, beside ? 0 : 56)
-                    .transition(.move(edge: .leading))
+                    .offset(x: shown ? 0 : -Self.place - 30)
+                    .allowsHitTesting(shown)
+                    .accessibilityHidden(!shown)
             }
         }
         .animation(look.motion, value: shown)
@@ -85,6 +90,7 @@ private struct MenuPanel: View {
     @EnvironmentObject private var library: Library
     @ObservedObject private var menu = SideMenu.shared
     @State private var find = ""
+    @FocusState private var finding: Bool
 
     var body: some View {
         let all = menu.categories[tab] ?? []
@@ -104,6 +110,7 @@ private struct MenuPanel: View {
             if all.count > 10 {
                 TextField("Find a category", text: $find)
                     .autocorrectionDisabled()
+                    .focused($finding)
                     .padding(.horizontal, 14).frame(height: 40)
                     .background(Color.primary.opacity(0.08), in: Capsule())
                     .padding(.horizontal, 12)
@@ -124,6 +131,12 @@ private struct MenuPanel: View {
         .glass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .task(id: "\(tab) \(library.revision)") { await menu.read(tab) }
         .onChange(of: tab) { _ in find = "" }
+        .onChange(of: menu.open) { open in
+            if !open {
+                finding = false
+                find = ""
+            }
+        }
     }
 
     private func row(_ name: String, _ count: Int?, _ value: Choice) -> some View {
