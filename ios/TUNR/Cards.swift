@@ -62,6 +62,8 @@ struct Card<Content: View, Note: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             if let title { Text(title).font(.headline).padding(.leading, 18).accessibilityAddTraits(.isHeader) }
             VStack(spacing: 0) { Group { content }.modifier(CardRow()) }
+                // The line above the first row.
+                .clipped()
                 .padding(.vertical, 5)
                 .buttonStyle(RowStyle())
                 .clipShape(shape)
