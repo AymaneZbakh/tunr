@@ -64,6 +64,39 @@ import SwiftUI
         }
     }
 
+    private static func slider(in view: UIView) -> UISlider? {
+        view as? UISlider ?? view.subviews.lazy.compactMap { slider(in: $0) }.first
+    }
+
+    /// Moves the player's own slider as a finger does, twice in a row: what the
+    /// second one asks for must be done as well.
+    private static func slide() async throws {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard let bar = windows.lazy.compactMap({ slider(in: $0) }).first else { throw EngineFailure(kind: "trial", message: "no slider") }
+        func drag(to share: Float, holding: Double) async {
+            bar.sendActions(for: .touchDown)
+            for step in 1 ... 5 {
+                bar.value = bar.maximumValue * share * Float(step) / 5
+                bar.sendActions(for: .valueChanged)
+                await wait(0.03)
+            }
+            await wait(holding)
+            bar.sendActions(for: .touchUpInside)
+        }
+        func reached(_ share: Double) -> Bool {
+            let s = Player.shared.state
+            return abs((s?.position ?? 0) - (s?.duration ?? 0) * share) < 12
+        }
+        await drag(to: 0.5, holding: 0)
+        try await until("the first move of the slider", 10) { reached(0.5) }
+        await say("slider: one move works")
+        await drag(to: 0.3, holding: 0)
+        await wait(0.2)
+        await drag(to: 0.8, holding: 0.8)
+        try await until("the second of two quick moves of the slider", 10) { reached(0.8) }
+        await say("slider: two quick moves work")
+    }
+
     private static func run(_ list: String) async throws {
         let player = Player.shared
         let library = Library.shared
@@ -132,6 +165,7 @@ import SwiftUI
         player.seek(to: 60)
         try await until("the film further on", 20) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 61 }
         await show("film")
+        try await slide()
         for (name, page) in [("menu", PlayerMenu.Page.main), ("menulook", .look), ("menudetails", .details)] {
             NotificationCenter.default.post(name: openMenu, object: page)
             await show(name)
