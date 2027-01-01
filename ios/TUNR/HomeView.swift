@@ -378,17 +378,30 @@ private struct ResumeCard: View {
 private struct Numeral: UIViewRepresentable {
     let number: Int
 
-    func makeUIView(context: Context) -> UILabel {
-        let label = UILabel()
+    /// The font's digits are made of parts that overlap: their outlines show
+    /// inside the digit unless it is filled over them.
+    final class Outlined: UILabel {
+        override func drawText(in rect: CGRect) {
+            guard let text = attributedText else { return }
+            text.draw(in: rect)
+            let filled = NSMutableAttributedString(attributedString: text)
+            filled.removeAttribute(.strokeWidth, range: NSRange(location: 0, length: filled.length))
+            filled.draw(in: rect)
+        }
+    }
+
+    func makeUIView(context: Context) -> Outlined {
+        let label = Outlined()
         label.isAccessibilityElement = false
         return label
     }
 
-    func updateUIView(_ label: UILabel, context: Context) {
+    func updateUIView(_ label: Outlined, context: Context) {
         label.attributedText = NSAttributedString(string: String(number), attributes: [
             .font: UIFont.systemFont(ofSize: 124, weight: .black),
             .kern: -8,
-            .strokeWidth: 1.7,
+            .foregroundColor: UIColor(Color.ground),
+            .strokeWidth: 3.2,
             .strokeColor: UIColor(Color.ink.opacity(0.45)),
         ])
     }

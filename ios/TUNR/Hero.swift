@@ -203,7 +203,8 @@ private struct Slide: View {
     private var beside: some View {
         HStack(spacing: 40) {
             words(lines: size.height < 420 ? 0 : 3)
-                .frame(maxWidth: size.width < 900 ? .infinity : min(620, size.width * 0.56), alignment: .leading)
+                .frame(maxWidth: size.width < 900 ? 620 : min(620, size.width * 0.56), alignment: .leading)
+                .frame(maxWidth: size.width < 900 ? .infinity : nil, alignment: .leading)
             if size.width >= 900 {
                 Spacer(minLength: 0)
                 if item.poster != nil {

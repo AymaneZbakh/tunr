@@ -147,6 +147,15 @@ import SwiftUI
         windows.lazy.compactMap { page(in: $0) }.first?.setContentOffset(CGPoint(x: 0, y: y), animated: false)
     }
 
+    /// Turns the device. Its pictures stay upright, with the page sideways.
+    private static func turn(_ way: UIInterfaceOrientationMask) async {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        scene?.requestGeometryUpdate(.iOS(interfaceOrientations: way)) { error in Task { await say("not turned: \(error.localizedDescription)") } }
+        await wait(2)
+        let size = scene?.windows.first?.bounds.size ?? .zero
+        await say("turned to \(Int(size.width))x\(Int(size.height))")
+    }
+
     private static func homes() async throws {
         let player = Player.shared
         player.tab = .home
@@ -165,6 +174,14 @@ import SwiftUI
             scroll(to: y)
             await show(name)
         }
+        scroll(to: 0)
+        await turn(.landscapeRight)
+        await show("homeside")
+        await wait(9)
+        await show("homesidenext")
+        scroll(to: 700)
+        await show("homesiderows")
+        await turn(.portrait)
         NotificationCenter.default.post(name: madeHome, object: made.top)
         await show("homeset")
         NotificationCenter.default.post(name: madeHome, object: nil)

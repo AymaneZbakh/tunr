@@ -28,7 +28,7 @@ struct TitlePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Banner(backdrop: backdrop, poster: poster)
-                    .frame(height: width == .regular ? 440 : 320)
+                    .frame(height: backdrop == nil && poster == nil ? 140 : width == .regular ? 440 : 320)
                     .overlay { LinearGradient(colors: [.clear, .ground], startPoint: .center, endPoint: .bottom) }
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {
