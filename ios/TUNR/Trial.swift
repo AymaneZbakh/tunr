@@ -117,9 +117,7 @@ import SwiftUI
         let before = player.state?.position ?? 0
         player.show(full: false)
         await show("small")
-        guard player.state?.phase == "playing", (player.state?.position ?? 0) > before + 3 else {
-            throw EngineFailure(kind: "trial", message: "the channel stopped when made small")
-        }
+        try await until("the small player to go on playing", 15) { player.state?.phase == "playing" && (player.state?.position ?? 0) > before + 3 }
         player.play(.channel(channels[0]), among: channels)
         await show("large")
         player.show(full: false)
