@@ -47,6 +47,7 @@ struct TitlePage: View {
             }
             .padding(.bottom, 24)
         }
+        .onAppear { closeKeyboard() }
         .ignoresSafeArea(edges: .top)
         .background(Color.ground)
         .navigationBarTitleDisplayMode(.inline)

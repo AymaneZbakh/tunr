@@ -24,11 +24,25 @@ for i in $(seq 0 11); do
 done
 ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720" -frames:v 1 "$out/www/wide.jpg"
 python3 - "$out/www/list.m3u" <<'PY'
-import sys
+import datetime, os, sys
 base = "http://127.0.0.1:8123/"
-rows = ["#EXTM3U"]
+rows = [f'#EXTM3U url-tvg="{base}guide.xml"']
+guide = []
 for i, (group, name) in enumerate([("News", "City News"), ("News", "World 24"), ("Sport", "Sport One"), ("Sport", "Arena"), ("Music", "Music Live"), ("Nature", "Deep Ocean")]):
-    rows += [f'#EXTINF:-1 group-title="{group}",{name}', f"{base}one.ts?c={i}"]
+    # The first keeps what was on, the last is not in the guide.
+    kept = ' catchup="append" catchup-days="2" catchup-source="&from={utc}"' if i == 0 else ""
+    logo = f' tvg-logo="{base}poster{i}.jpg"' if i < 3 else ""
+    rows += [f'#EXTINF:-1 tvg-id="c{i}"{logo}{kept} group-title="{group}",{name}', f"{base}one.ts?c={i}"]
+    if i == 5:
+        continue
+    guide.append(f'<channel id="c{i}"><display-name>{name}</display-name></channel>')
+    at = datetime.datetime.now(datetime.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) - datetime.timedelta(days=2)
+    shows, n = ["Morning Report", "The Long Way Home", "Kitchen Table", "World Today", "Late Match", "Quiet Rivers"], 0
+    while n < 220:
+        end = at + datetime.timedelta(minutes=[30, 60, 45, 15, 90, 25][(n + i) % 6])
+        guide.append(f'<programme channel="c{i}" start="{at:%Y%m%d%H%M%S} +0000" stop="{end:%Y%m%d%H%M%S} +0000"><title>{shows[(n * 5 + i) % 6]}</title>'
+                     f'<desc>A made-up programme, number {n}, to see how the guide shows what something is about.</desc><category>{group}</category></programme>')
+        at, n = end, n + 1
 names = [f"{a} {b}" for a in ["Quiet", "Golden", "Hidden", "Winter", "Paper", "Silver"] for b in ["Harbour", "Lantern", "Orchard", "Voyage", "Garden", "Signal", "Bridge", "Summit", "Mirror", "Island"]]
 for i, name in enumerate(names):
     rows += [f'#EXTINF:-1 tvg-logo="{base}poster{i % 12}.jpg" group-title="{["Drama", "Comedy", "Action"][i % 3]}",{name} ({1990 + i % 35})', f"{base}film.mp4?m={i}"]
@@ -36,6 +50,7 @@ for language in ["EN", "FR"]:
     for i in range(1, 4):
         rows += [f'#EXTINF:-1 group-title="Series",{language} - River Station S01E0{i}', f"{base}film.mp4?s={language}{i}"]
 open(sys.argv[1], "w").write("\n".join(rows) + "\n")
+open(os.path.join(os.path.dirname(sys.argv[1]), "guide.xml"), "w").write("<tv>" + "\n".join(guide) + "</tv>\n")
 PY
 # Sends parts of a file when asked, as providers do (http.server does not).
 cat > "$out/server.py" <<'PY'

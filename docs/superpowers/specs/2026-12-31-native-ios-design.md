@@ -28,6 +28,9 @@ inside the iPhone app, looked like a Windows app. Decided by the user: recreate 
 - Downloads: an arrow on films and episodes, a page from Home and Settings. Saving is allowed per source
   first. They go on while TUNR is open (and about half a minute after), and resume when it is back.
 - The position's thumb: the picture follows once the finger rests, and always when it is lifted.
+- Live TV has Channels and Guide: a timeline by channel, a week back and ahead, with replay where the source keeps programmes.
+  Without a guide the page says why and how to add one.
+- The search stays at the top of Live TV, Movies and Series; its keyboard closes when something opens.
 
 ## How
 - `src-tauri/src/engine.rs`: commands by name with JSON, events back, images. No web page is opened.
@@ -36,7 +39,7 @@ inside the iPhone app, looked like a Windows app. Decided by the user: recreate 
 - `ios/TUNR/Trial.swift` + `scripts/ios/simulator.sh`: the app uses itself on a simulated iPhone.
 
 ## Not in the first version
-Programme guide grid, picture-in-picture, sound in the background, downloads while TUNR is closed, recordings, casting,
+Reminders for programmes, picture-in-picture, sound in the background, downloads while TUNR is closed, recordings, casting,
 multi-view, subtitle files and addresses in the player.
 
 ## Constraints

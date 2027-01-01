@@ -7,6 +7,10 @@ struct LiveView: View {
     @ObservedObject private var menu = SideMenu.shared
     @State private var search = ""
     @State private var guide: [Int: NowNext] = [:]
+    /// The guide instead of the list, kept for the next time.
+    @AppStorage("liveGuide") private var showsGuide = false
+    @State private var day = 0
+    @State private var jump = 0
 
     private var choice: Choice { menu.choice(.live) }
 
@@ -18,13 +22,16 @@ struct LiveView: View {
 
     var body: some View {
         NavigationStack {
-            list
+            VStack(spacing: 0) {
+                bar
+                list
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .menuButton()
             .background(Color.ground)
             .navigationTitle(choice.name ?? (choice == .favorites ? "Favourites" : "Live TV"))
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, prompt: "Search channels")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search channels")
         }
         .miniPlayer(on: .live)
         .task(id: Wanted(choice: choice, search: search, revision: library.revision)) {
@@ -34,9 +41,50 @@ struct LiveView: View {
         }
     }
 
+    private var bar: some View {
+        HStack(spacing: 10) {
+            Picker("Show", selection: $showsGuide) {
+                Text("Channels").tag(false)
+                Text("Guide").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 260)
+            Spacer(minLength: 0)
+            if showsGuide {
+                Menu {
+                    Picker("Day", selection: $day) {
+                        ForEach(-7 ..< 8, id: \.self) { Text(Self.name(ofDay: $0)).tag($0) }
+                    }
+                } label: {
+                    Label(Self.name(ofDay: day), systemImage: "calendar").lineLimit(1)
+                }
+                Button("Now") {
+                    day = 0
+                    jump += 1
+                }
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .frame(minHeight: 44)
+        .padding(.horizontal, 16).padding(.bottom, 4)
+    }
+
+    private static func name(ofDay day: Int) -> String {
+        switch day {
+        case -1: return "Yesterday"
+        case 0: return "Today"
+        case 1: return "Tomorrow"
+        default:
+            let date = Calendar.current.date(byAdding: .day, value: day, to: Date()) ?? Date()
+            return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        }
+    }
+
     @ViewBuilder private var list: some View {
         if channels.items.isEmpty {
             if channels.loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { NothingHere(what: "channels") }
+        } else if showsGuide {
+            GuideView(channels: channels, day: day, jump: jump)
         } else {
             List(channels.items) { channel in
                 row(channel)
@@ -54,7 +102,7 @@ struct LiveView: View {
             .environment(\.defaultMinListRowHeight, 44)
             .scrollContentBackground(.hidden)
             .id(channels.list)
-            .task(id: channels.items.count) { await readGuide() }
+            .task(id: "\(channels.items.count) \(library.guideRevision)") { await readGuide() }
         }
     }
 
@@ -85,9 +133,14 @@ struct LiveView: View {
     }
 
     private func readGuide() async {
-        let ids = channels.items.map(\.id).filter { guide[$0] == nil }
-        guard !ids.isEmpty, let found: [NowNext] = try? await Engine.call("guide_now_next", ["channelIds": ids]) else { return }
-        for n in found { guide[n.channelId] = n }
+        // What is over, or was not in the guide yet, is asked for again.
+        let time = Date().timeIntervalSince1970 * 1000
+        let ids = channels.items.map(\.id).filter { (guide[$0]?.now?.endMs ?? 0) <= time }
+        for start in stride(from: 0, to: ids.count, by: 150) {
+            let some = Array(ids[start ..< min(start + 150, ids.count)])
+            guard let found: [NowNext] = try? await Engine.call("guide_now_next", ["channelIds": some]), !Task.isCancelled else { return }
+            for n in found { guide[n.channelId] = n }
+        }
     }
 
     private func toggle(_ channel: Channel) {

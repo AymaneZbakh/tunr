@@ -13,7 +13,12 @@ struct Playing: Equatable {
     var file: Int?
     /// The language a series is watched in, kept for the next episode.
     var language: String?
+    /// The channel of a past programme.
+    var channel: Int?
 
+    static func replay(_ p: GuideProgram, on c: Channel) -> Playing {
+        Playing(kind: "replay", id: p.id, title: p.title, subtitle: "\(c.name) · Replay", art: c.logo, channel: c.channelId)
+    }
     static func channel(_ c: Channel) -> Playing { Playing(kind: "channel", id: c.channelId, title: c.name, subtitle: c.category, art: c.logo) }
     static func movie(_ t: Title, file: Int? = nil) -> Playing { Playing(kind: "movie", id: t.id, title: t.title, subtitle: t.year.map(String.init), art: t.poster, file: file) }
     static func episode(_ e: Episode, of t: Title, season: Int, name: String? = nil, language: String? = nil, file: Int? = nil) -> Playing {
@@ -23,6 +28,10 @@ struct Playing: Equatable {
     var live: Bool { kind == "channel" }
     func isSame(as other: Playing?) -> Bool { kind == other?.kind && id == other?.id }
     func isChannel(_ id: Int) -> Bool { live && self.id == id }
+}
+
+@MainActor func closeKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
 /// How the playing goes. Apart from `Player` because it changes several times a
@@ -40,7 +49,10 @@ struct Playing: Equatable {
     @Published var addingSource = false
     @Published private(set) var now: Playing?
     /// The picture covers the screen.
-    @Published private(set) var expanded = false
+    @Published private(set) var expanded = false {
+        // The search it was found with would keep its keyboard over the picture.
+        didSet { if expanded { closeKeyboard() } }
+    }
 
     /// The picture size chosen in the player's menu.
     @Published private(set) var size = "auto"
@@ -118,6 +130,10 @@ struct Playing: Equatable {
                 defer { if now == nil { halt() } }
                 if let file = item.file {
                     try await Engine.run("download_play", ["id": file, "fromStart": fromStart])
+                    return
+                }
+                if let channel = item.channel {
+                    try await Engine.run("catchup_play", ["channelId": channel, "programId": item.id])
                     return
                 }
                 try await Engine.run("player_play_item", ["item": ["kind": item.kind, "id": item.id], "variant": version, "fromStart": fromStart])

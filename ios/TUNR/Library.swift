@@ -12,6 +12,9 @@ import SwiftUI
     @Published private(set) var imports: [String: ImportProgress] = [:]
     /// Goes up when the library's content changed, so pages read it again.
     @Published private(set) var revision = 0
+    /// How reading each source's guide goes, and a count that goes up once one is read.
+    @Published private(set) var guides: [String: GuideProgress] = [:]
+    @Published private(set) var guideRevision = 0
     private var listening: AnyCancellable?
 
     private init() {
@@ -30,6 +33,10 @@ import SwiftUI
                 revision += 1
                 Task { await load() }
             }
+        case "sources://guide":
+            guard let p = try? JSONDecoder().decode(GuideProgress.self, from: event.json) else { return }
+            guides[p.playlistId] = p
+            if !p.running { guideRevision += 1 }
         case "catalog://changed", "parental://changed":
             revision += 1
         default:
@@ -79,10 +86,24 @@ import SwiftUI
         for p in source.playlists { try? await Engine.run("source_refresh", ["playlistId": p.id]) }
     }
 
+    /// Reads every guide again: those of the sources, and those added.
+    func refreshGuides() async {
+        for p in sources.filter(\.enabled).flatMap(\.playlists) { try? await Engine.run("guide_refresh", ["playlistId": p.id]) }
+        guard let added: [GuideSource] = try? await Engine.call("guide_sources_list"), !added.isEmpty else { return }
+        for g in added where g.enabled { try? await Engine.run("guide_source_refresh", ["id": g.id]) }
+        // These do not say when they are read.
+        for _ in 0 ..< 150 {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard let now: [GuideSource] = try? await Engine.call("guide_sources_list") else { break }
+            if !now.contains(where: { $0.status == "syncing" }) { break }
+        }
+        guideRevision += 1
+    }
+
     func remove(_ source: Source) async {
         guard (try? await Engine.run("provider_remove", ["id": source.id])) != nil else { return }
         if let file = source.config["path"] as? String { PlaylistFile.remove(file) }
-        for p in source.playlists { imports[p.id] = nil }
+        for p in source.playlists { imports[p.id] = nil; guides[p.id] = nil }
         await load()
         revision += 1
     }

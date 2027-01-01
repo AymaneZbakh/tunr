@@ -207,6 +207,14 @@ macro_rules! dispatch {
                 let Args { id, from_start } = read($args)?;
                 json(&play_download($app, id, from_start).await?)
             }
+            // A past programme, when the source keeps it.
+            "catchup_play" => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args { channel_id: i64, program_id: i64 }
+                let Args { channel_id, program_id } = read($args)?;
+                json(&crate::media_commands::catchup_play($app.clone(), $app.state(), channel_id, program_id).await?)
+            }
             // An app on iOS cannot start itself again: the backup is put in place
             // the next time TUNR is opened.
             "backup_restore" => {
@@ -311,6 +319,9 @@ async fn run(name: &str, args: &str) -> AppResult<String> {
         data_commands::library_series_page(id: SeriesId);
         data_commands::episode_next(id: EpisodeId);
         data_commands::guide_now_next(channel_ids: Vec<i64>);
+        data_commands::guide_grid(channel_ids: Vec<i64>, from_ms: f64, to_ms: f64);
+        data_commands::guide_program(channel_id: i64, program_id: i64);
+        data_commands::guide_refresh(playlist_id: PlaylistId);
         data_commands::favorite_toggle(target: FavoriteTarget);
         data_commands::progress_set(input: crate::data_commands::ProgressInput);
         data_commands::history_clear();

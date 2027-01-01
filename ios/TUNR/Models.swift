@@ -123,6 +123,37 @@ struct Program: Decodable {
     let title: String
 }
 
+/// A programme as the guide shows it.
+struct GuideProgram: Decodable, Identifiable {
+    let id: Int
+    let startMs: Double
+    let endMs: Double
+    let title: String
+    let category: String?
+    let episode: String?
+    /// The source still has it, to watch again.
+    let catchup: Bool
+}
+
+struct GuideRow: Decodable {
+    let channelId: Int
+    let programs: [GuideProgram]
+}
+
+struct ProgramDetail: Decodable {
+    let description: String?
+    let guide: String
+}
+
+/// How reading a source's own guide goes.
+struct GuideProgress: Decodable {
+    let playlistId: String
+    let phase: String
+    let programmes: Int
+    let message: String?
+    var running: Bool { ["queued", "downloading"].contains(phase) }
+}
+
 struct NowNext: Decodable {
     let channelId: Int
     let now: Program?

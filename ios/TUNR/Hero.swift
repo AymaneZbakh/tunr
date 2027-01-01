@@ -152,6 +152,9 @@ private struct Slide: View {
     @State private var picture: WidePicture?
     @State private var favorite: Bool?
 
+    /// An iPhone held sideways: little room for the words.
+    private var low: Bool { size.height < 420 }
+
     /// Why this title is here, as on Windows.
     private var reason: String {
         if item.play != nil { return "Continue watching" }
@@ -210,7 +213,7 @@ private struct Slide: View {
     /// An iPad: the words at the left, the poster at the right.
     private var beside: some View {
         HStack(spacing: 40) {
-            words(lines: size.height < 420 ? 0 : 3)
+            words(lines: low ? 0 : 3)
                 .frame(maxWidth: size.width < 900 ? 620 : min(620, size.width * 0.56), alignment: .leading)
                 .frame(maxWidth: size.width < 900 ? .infinity : nil, alignment: .leading)
             if size.width >= 900 {
@@ -250,7 +253,7 @@ private struct Slide: View {
                 Rectangle().fill(Color.gold.opacity(0.7)).frame(width: 24, height: 1)
                 Text(reason.uppercased()).font(.caption2.weight(.semibold)).tracking(1.6).foregroundStyle(Color.gold).lineLimit(1)
             }
-            Text(item.title).font(.system(size: roomy ? 46 : 32, weight: .bold)).tracking(-0.8).lineLimit(2).minimumScaleFactor(0.7)
+            Text(item.title).font(.system(size: low ? 30 : roomy ? 46 : 32, weight: .bold)).tracking(-0.8).lineLimit(low ? 1 : 2).minimumScaleFactor(0.7)
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 if let r = item.rating {

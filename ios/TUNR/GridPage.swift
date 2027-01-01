@@ -32,7 +32,7 @@ struct GridPage: View {
                 .background(Color.ground)
                 .navigationTitle(choice.name ?? (choice == .favorites ? "Favourites" : name))
                 .navigationBarTitleDisplayMode(.inline)
-                .searchable(text: $search, prompt: "Search \(name.lowercased())")
+                .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(name.lowercased())")
                 .navigationDestination(for: Title.self) { TitlePage(title: $0) }
         }
         .miniPlayer(on: tab)

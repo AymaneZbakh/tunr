@@ -12,6 +12,8 @@ import SwiftUI
     static let paste = Notification.Name("trial.paste")
     /// Opens a film's or series' page.
     static let openTitle = Notification.Name("trial.title")
+    /// Opens what is on now on a channel of the guide, or closes it.
+    static let openProgram = Notification.Name("trial.program")
 
     static func runIfAsked() {
         guard let list = ProcessInfo.processInfo.environment["TUNR_TRIAL_LIST"] else { return }
@@ -221,6 +223,73 @@ import SwiftUI
         NotificationCenter.default.post(name: madeHome, object: nil)
     }
 
+    /// What is opened while a search is being typed: its keyboard goes away.
+    private static func search(then open: () -> Void) async throws {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        // Pages once shown stay: the one on the screen has a window and a place.
+        let fields = windows.flatMap { allFields($0) }.filter { $0.window != nil && !$0.isHidden && $0.bounds.width > 0 }
+        await say("search fields \(fields.count)")
+        guard let field = fields.first(where: { $0.becomeFirstResponder() }) else { throw EngineFailure(kind: "trial", message: "no search field") }
+        await wait(1)
+        try check("the search has the keyboard", field.isFirstResponder)
+        open()
+        try await until("the keyboard to close", 4) { !field.isFirstResponder }
+    }
+
+    private static func allFields(_ view: UIView) -> [UITextField] {
+        (view as? UISearchTextField).map { [$0] } ?? view.subviews.flatMap { allFields($0) }
+    }
+
+    /// The guide, what a programme is about, and a past one watched again.
+    private static func guide(_ channels: [Channel]) async throws {
+        let player = Player.shared
+        player.tab = .live
+        UserDefaults.standard.set(true, forKey: "liveGuide")
+        try await until("the guide", 40) { Library.shared.guides.values.contains { $0.phase == "ready" } }
+        let midnight = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000, now = Date().timeIntervalSince1970 * 1000
+        let rows: [GuideRow] = try await Engine.call("guide_grid", ["channelIds": channels.map(\.id), "fromMs": midnight - 86_400_000, "toMs": midnight + 86_400_000])
+        await say("guide rows \(rows.map(\.programs.count))")
+        try check("a guide for five of the six channels", rows.filter { $0.programs.count > 20 }.count == 5)
+        await show("guide")
+        NotificationCenter.default.post(name: openProgram, object: channels[0])
+        await show("program")
+        NotificationCenter.default.post(name: openProgram, object: nil)
+        await wait(1)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            await turn(.landscapeRight)
+            await show("guideside")
+            await turn(.portrait)
+        }
+        guard let past = rows.first(where: { $0.channelId == channels[0].id })?.programs.last(where: { $0.catchup && $0.endMs < now }) else {
+            throw EngineFailure(kind: "trial", message: "nothing to watch again")
+        }
+        player.play(.replay(past, on: channels[0]))
+        try await until("the replay", 40) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 2 }
+        await show("replay")
+        player.stop()
+        player.play(.channel(channels[1]), among: channels)
+        try await until("a channel from the guide", 30) { player.state?.phase == "playing" }
+        player.show(full: false)
+        await show("guideplaying")
+        player.stop()
+        UserDefaults.standard.set(false, forKey: "liveGuide")
+        await show("livenow")
+    }
+
+    /// The guide's page with a source that has none.
+    private static func noGuide(_ picked: URL) async throws {
+        let library = Library.shared
+        let old = library.sources
+        try await library.add(kind: "m3u", name: "No guide", config: ["path": PlaylistFile.keep(picked)], secret: nil)
+        for source in old { await library.remove(source) }
+        Player.shared.tab = .live
+        UserDefaults.standard.set(true, forKey: "liveGuide")
+        try await until("the list without a guide", 20) { library.sources.first.flatMap { library.progress(of: $0) }?.phase == "ready" }
+        await wait(3)
+        await show("guidenone")
+        UserDefaults.standard.set(false, forKey: "liveGuide")
+    }
+
     private static func check(_ what: String, _ right: Bool) throws {
         if !right { throw EngineFailure(kind: "trial", message: "wrong: \(what)") }
     }
@@ -312,7 +381,8 @@ import SwiftUI
         SideMenu.shared.open = true
         await show("categories")
         SideMenu.shared.open = false
-        player.play(.channel(channels[0]), among: channels)
+        try await guide(channels)
+        try await search { player.play(.channel(channels[0]), among: channels) }
         guard player.expanded else { throw EngineFailure(kind: "trial", message: "the channel did not open full screen") }
         try await until("the picture", 30) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 2 }
         let s = player.state
@@ -327,6 +397,9 @@ import SwiftUI
         player.show(full: false)
         player.tab = .movies
         await show("movies")
+        scroll(to: 500)
+        await show("moviesdown")
+        scroll(to: 0)
         await filmCategories()
         player.stop()
         let movies: Page<Movie> = try await Engine.call("library_movies", ["query": ["limit": 5]])
@@ -396,6 +469,7 @@ import SwiftUI
         for command in ["storage_clear_cache", "storage_clear_images", "storage_compact", "search_rebuild", "progress_clear", "guide_sources_list"] {
             try await Engine.run(command)
         }
+        try await noGuide(picked)
         await say("finished")
     }
 }
