@@ -62,6 +62,8 @@ struct Playing: Equatable {
     /// The version asked for, none for the best.
     private var version: Int?
     private var turn = 0
+    /// The last stop on its way to the engine.
+    private var stopping: Task<Void, Never>?
     private var listening: AnyCancellable?
 
     private init() {
@@ -109,7 +111,11 @@ struct Playing: Equatable {
                     try await Engine.run("player_attach_layer", ["layer": surface.pointer])
                     attached = true
                 }
+                // The engine runs commands side by side: a stop that came in after
+                // this would end it.
+                await stopping?.value
                 guard mine == turn else { return }
+                defer { if now == nil { halt() } }
                 if let file = item.file {
                     try await Engine.run("download_play", ["id": file, "fromStart": fromStart])
                     return
@@ -128,12 +134,20 @@ struct Playing: Equatable {
     func stop() {
         if let s = state { keepPlace(s, ended: false, force: true) }
         turn += 1
-        command(["type": "stop"])
+        halt()
         now = nil
         state = nil
         failure = nil
         show(full: false)
         keepAwake()
+    }
+
+    private func halt() {
+        let earlier = stopping
+        stopping = Task {
+            await earlier?.value
+            try? await Engine.run("player_command", ["command": ["type": "stop"]])
+        }
     }
 
     /// The screen stays on while something plays, and while something downloads:

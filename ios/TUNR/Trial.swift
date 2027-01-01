@@ -218,6 +218,12 @@ import SwiftUI
         player.stop()
         let movies: Page<Movie> = try await Engine.call("library_movies", ["query": ["limit": 5]])
         guard let m = movies.items.first else { throw EngineFailure(kind: "trial", message: "no films") }
+        // Stopped and asked for again at once: the last thing asked for plays.
+        for _ in 0 ..< 15 {
+            player.play(.movie(m.asTitle))
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            player.stop()
+        }
         player.play(.movie(m.asTitle))
         try await until("the film", 30) { player.state?.phase == "playing" && (player.state?.position ?? 0) > 2 }
         player.seek(to: 60)
