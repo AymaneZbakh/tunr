@@ -17,7 +17,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
-                Wordmark(height: 27).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 14).accessibilityAddTraits(.isHeader)
+                Wordmark(height: 27).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 22).accessibilityAddTraits(.isHeader)
                 if let h = home, !empty {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 28) {

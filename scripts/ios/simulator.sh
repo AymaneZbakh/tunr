@@ -79,13 +79,8 @@ codesign -f -s - "$app"
 limit 60 xcrun simctl io "$phone" screenshot "$out/first.png" > /dev/null 2>&1 || true
 rm -f "$out/first.png"
 limit 120 xcrun simctl install "$phone" "$app"
-xcrun simctl io "$phone" recordVideo --codec h264 --force "$out/intro.mp4" > /dev/null 2>&1 & filming=$!
-sleep 3
 SIMCTL_CHILD_TUNR_VAULT=memory SIMCTL_CHILD_TUNR_TRIAL_LIST=http://127.0.0.1:8123/list.m3u \
   limit 90 xcrun simctl launch --stdout="$out/stdout.log" --stderr="$out/stderr.log" "$phone" app.tunr.player || echo "launch did not answer"
-sleep 5
-kill -INT $filming; wait $filming || true
-ffmpeg -v error -y -i "$out/intro.mp4" -vf "fps=8,scale=160:-1,tile=12x8" -frames:v 1 "$out/intro-frames.png" || true
 data=$(xcrun simctl get_app_container "$phone" app.tunr.player data)
 seen=0
 clips=0
@@ -102,7 +97,11 @@ for _ in $(seq 700); do
     clip=$out/$(printf '%s\n' "$filmed" | tail -1)
     xcrun simctl io "$phone" recordVideo --codec h264 --force "$clip.mp4" > /dev/null 2>&1 & filming=$!
     sleep 7
-    kill -INT $filming; wait $filming || true
+    kill -INT $filming || true
+    # It sometimes never ends by itself.
+    for _ in $(seq 20); do kill -0 $filming 2>/dev/null || break; sleep 0.5; done
+    kill -9 $filming 2>/dev/null || true
+    wait $filming 2>/dev/null || true
     # Every picture of the menu's movements, side by side.
     ffmpeg -v error -y -ss 1 -i "$clip.mp4" -vf "fps=12,scale=200:-1,tile=12x5" -frames:v 1 "$clip-frames.png" || true
   fi

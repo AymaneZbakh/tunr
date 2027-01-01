@@ -103,7 +103,7 @@ struct PlayerMenu: View {
             fact("Picture", s.videoWidth.flatMap { w in s.videoHeight.map { "\(w) × \($0)" } })
             fact("Frames", s.videoFps.map { "\(Int($0.rounded())) a second" })
             fact("Video", s.videoCodec?.components(separatedBy: " / ").first)
-            fact("Audio", s.audioCodec)
+            fact("Audio", s.audioCodec?.uppercased())
             fact("Decoding", s.hwdec == nil ? "Software" : "Hardware")
         }
     }

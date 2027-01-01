@@ -6,7 +6,6 @@ struct TunrApp: App {
     @StateObject private var player = Player.shared
     @StateObject private var library = Library.shared
     @StateObject private var look = Look.shared
-    @State private var opening = true
 
     var body: some Scene {
         WindowGroup {
@@ -17,12 +16,12 @@ struct TunrApp: App {
                     RootView()
                 }
             }
-            .overlay { if opening { Intro { opening = false } } }
+            .overlay { if look.opening { Intro { look.opening = false } } }
             .environmentObject(player)
             .environmentObject(library)
             .environmentObject(look)
             .preferredColorScheme(Theme.named(look.theme).light ? .light : .dark)
-            .tint(Theme.named(look.theme).accent)
+            .tint(look.plain ? nil : Theme.named(look.theme).accent)
         }
     }
 }

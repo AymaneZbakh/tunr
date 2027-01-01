@@ -30,6 +30,11 @@ struct Theme: Identifiable {
 @MainActor final class Look: ObservableObject {
     static let shared = Look()
     @Published private(set) var theme = Theme.current.id
+    /// The intro is on the screen: once each time TUNR starts.
+    @Published var opening = true
+    /// Without the app's own tint, for the trial: what the system then shows
+    /// must still be the theme's colour, never Apple's blue.
+    @Published var plain = false
     @Published private var moves = UserDefaults.standard.string(forKey: "motion") ?? "full"
 
     func use(theme: String, motion: String) {

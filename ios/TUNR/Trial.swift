@@ -48,8 +48,12 @@ import SwiftUI
         let player = Player.shared
         let library = Library.shared
         let prefs = Prefs.shared
-        await wait(8)
+        await wait(3)
         await show("empty")
+        await say("clip intro")
+        await wait(3)
+        Look.shared.opening = true
+        await wait(6)
         player.welcomeSettings = true
         await wait(1)
         player.settingsPath = [.general]
@@ -113,8 +117,10 @@ import SwiftUI
         for (name, page) in [("menu", PlayerMenu.Page.main), ("menulook", .look), ("menudetails", .details)] {
             NotificationCenter.default.post(name: openMenu, object: page)
             await show(name)
+            await wait(2)
         }
         NotificationCenter.default.post(name: openMenu, object: nil)
+        await wait(1)
         player.command(["type": "setSpeed", "speed": 1.5])
         try await until("the speed", 5) { player.state?.speed == 1.5 }
         player.resize("fill")
@@ -139,6 +145,11 @@ import SwiftUI
         guard player.settingsPath == [.general] else { throw EngineFailure(kind: "trial", message: "a new theme left the page") }
         player.settingsPath = []
         await show("sandback")
+        Look.shared.plain = true
+        await show("plain")
+        player.tab = .live
+        await show("plainlive")
+        Look.shared.plain = false
         player.tab = .movies
         await show("sandmovies")
         let backup: Backup = try await Engine.call("backup_create")
