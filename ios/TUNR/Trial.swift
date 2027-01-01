@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor enum Trial {
     /// Opens a page of the player's menu, as a tap would.
     static let openMenu = Notification.Name("trial.menu")
+    /// Shows Home with made-up titles, or opens one of its sets.
+    static let madeHome = Notification.Name("trial.home")
     /// Puts a link in the address field, as pasting does.
     static let paste = Notification.Name("trial.paste")
     /// Opens a film's or series' page.
@@ -106,6 +108,66 @@ import SwiftUI
         await drag(to: 0.8, holding: 0.8)
         try await until("the second of two quick moves of the slider", 10) { reached(0.8) }
         await say("slider: two quick moves work")
+    }
+
+    /// Home as a source with pictures, ratings and plots fills it. All made up.
+    private static func madeUpHome() throws -> HomeContent {
+        let at = "http://127.0.0.1:8123/"
+        func item(_ n: Int, _ title: String, wide: Bool, play: Bool = false, series: Bool = false) -> [String: Any] {
+            ["kind": series ? "series" : "movie", "id": 9000 + n, "title": title, "year": 2000 + n, "poster": at + "poster\(n % 12).jpg",
+             // Some sources give the poster as the backdrop.
+             "backdrop": at + (wide ? "wide.jpg" : "poster\(n % 12).jpg"),
+             "rating": ["value": 9.1 - Double(n) / 10, "scale": 10, "source": "Example", "url": NSNull()], "progress": play ? 0.4 as Any : NSNull(),
+             "subtitle": play && series ? "S1 E2 · The Long Way Home" as Any : NSNull(), "favorite": n == 2,
+             "play": play ? ["kind": series ? "episode" : "movie", "id": 9000 + n] as [String: Any] : NSNull(),
+             "overview": "A lighthouse keeper finds a boat with nobody in it, and a map of a coast that is on no other map. Three winters later somebody comes to ask for it back.",
+             "genres": ["Drama", "Mystery"], "runtimeMin": 112, "cast": ["Ann Example", "Bo Sample"], "source": "Test playlist"]
+        }
+        let ten = (1 ... 10).map { item($0, ["Quiet Harbour", "The Paper Bridge", "Winter Signal"][$0 % 3] + " \($0)", wide: $0 % 2 == 0) }
+        func set(_ id: String, _ title: String, _ layout: String) -> [String: Any] {
+            ["id": id, "title": title, "subtitle": "From your library", "layout": layout, "items": ten, "attribution": "Ratings from an example"]
+        }
+        let all: [String: Any] = [
+            "featured": [item(1, "The Keeper of the Northern Lighthouse", wide: true, play: true, series: true), item(2, "Paper Bridge", wide: false), item(3, "Winter Signal", wide: true)],
+            "continueMovies": [item(4, "Golden Orchard", wide: true, play: true), item(5, "Silver Mirror", wide: false, play: true)],
+            "continueSeries": [item(6, "River Station", wide: true, play: true, series: true)],
+            "recommended": set("because-1", "Because you watched Quiet Harbour", "poster"), "top": set("top", "Top 10 in your library", "ranked"),
+            "recentMovies": ten, "recentSeries": ten,
+        ]
+        return try JSONDecoder().decode(HomeContent.self, from: JSONSerialization.data(withJSONObject: all))
+    }
+
+    /// The page on the screen, moved down.
+    private static func scroll(to y: CGFloat) {
+        func page(in view: UIView) -> UIScrollView? {
+            if let s = view as? UIScrollView, s.window != nil, s.bounds.width > 300, s.contentSize.height > s.bounds.height + 50 { return s }
+            return view.subviews.lazy.compactMap { page(in: $0) }.first
+        }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        windows.lazy.compactMap { page(in: $0) }.first?.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+    }
+
+    private static func homes() async throws {
+        let player = Player.shared
+        player.tab = .home
+        await wait(2)
+        await show("homewatched")
+        scroll(to: 700)
+        await show("homesets")
+        scroll(to: 0)
+        let made = try madeUpHome()
+        NotificationCenter.default.post(name: madeHome, object: made)
+        await wait(2)
+        await show("homefull")
+        await wait(8)
+        await show("homenext")
+        for (name, y) in [("homerows", 560.0), ("homemore", 1250)] {
+            scroll(to: y)
+            await show(name)
+        }
+        NotificationCenter.default.post(name: madeHome, object: made.top)
+        await show("homeset")
+        NotificationCenter.default.post(name: madeHome, object: nil)
     }
 
     private static func check(_ what: String, _ right: Bool) throws {
@@ -253,6 +315,7 @@ import SwiftUI
         NotificationCenter.default.post(name: openTitle, object: s.asTitle)
         await show("languages")
         try await download(m.asTitle)
+        try await homes()
         player.tab = .settings
         await show("settings")
         for (name, pane) in [("general", Pane.general), ("playback", .playback), ("guide", .guide), ("metadata", .metadata), ("privacy", .privacy),

@@ -35,6 +35,10 @@ struct Title: Identifiable, Hashable {
     var backdrop: String?
     var progress: Double?
     var overview: String?
+    var rating: String?
+    var favorite = false
+    /// A film and a series may have the same number.
+    var key: String { "\(kind.rawValue)\(id)" }
 }
 
 struct Movie: Decodable {
@@ -54,7 +58,18 @@ struct Series: Decodable {
     var asTitle: Title { Title(kind: .series, id: seriesId, title: title, year: year, poster: poster) }
 }
 
+struct Rating: Decodable {
+    let value: Double
+    let scale: Double
+    var text: String { String(format: "%.1f", value) + (scale == 10 ? "" : "/\(Int(scale))") }
+}
+
 struct DiscoverItem: Decodable {
+    struct Play: Decodable {
+        let kind: String
+        let id: Int
+    }
+
     let kind: String
     let id: Int
     let title: String
@@ -63,16 +78,33 @@ struct DiscoverItem: Decodable {
     let backdrop: String?
     let progress: Double?
     let overview: String?
+    let rating: Rating?
+    let subtitle: String?
+    let favorite: Bool
+    /// What to go on with, when it was begun.
+    let play: Play?
+    let genres: [String]
+    let runtimeMin: Int?
+    let cast: [String]
+    var key: String { "\(kind)\(id)" }
     var asTitle: Title {
         Title(kind: kind == "series" ? .series : .movie, id: id, title: title, year: year, poster: poster,
-              backdrop: backdrop, progress: progress, overview: overview)
+              backdrop: backdrop, progress: progress, overview: overview, rating: rating?.text, favorite: favorite)
     }
 }
 
-struct TitleSet: Decodable {
+struct TitleSet: Decodable, Identifiable, Hashable {
+    let id: String
     let title: String
+    let subtitle: String
+    let layout: String
     let items: [DiscoverItem]
     let attribution: String?
+    /// The title a "Because you watched …" row is based on.
+    var seed: String { title.hasPrefix("Because you watched ") ? String(title.dropFirst(20)) : title }
+
+    static func == (a: TitleSet, b: TitleSet) -> Bool { a.id == b.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 struct HomeContent: Decodable {

@@ -191,22 +191,21 @@ struct Artwork: View {
             return
         }
         missing = false
-        let pixels = Int(width * 3)
-        let key = Self.key(url, width)
-        if let kept = Self.kept.object(forKey: key) {
-            if image !== kept { image = kept }
-            return
-        }
-        image = nil
-        let data = await Engine.image(url)
-        let made = await Task.detached(priority: .utility) { data.flatMap { Self.shrink($0, to: pixels) } }.value
+        if Self.kept.object(forKey: Self.key(url, width)) == nil { image = nil }
+        let made = await Self.read(url, width: width)
         guard !Task.isCancelled else { return }
-        guard let made else {
-            missing = true
-            return
-        }
-        Self.kept.setObject(made, forKey: key, cost: Int(made.size.width * made.size.height * 4))
-        image = made
+        missing = made == nil
+        if image !== made { image = made }
+    }
+
+    static func read(_ url: String, width: CGFloat) async -> UIImage? {
+        let key = key(url, width)
+        if let image = kept.object(forKey: key) { return image }
+        let pixels = Int(width * 3)
+        let data = await Engine.image(url)
+        guard let made = await Task.detached(priority: .utility, operation: { data.flatMap { Self.shrink($0, to: pixels) } }).value else { return nil }
+        kept.setObject(made, forKey: key, cost: Int(made.size.width * made.size.height * 4))
+        return made
     }
 
     private static func shrink(_ data: Data, to pixels: Int) -> UIImage? {
@@ -221,21 +220,43 @@ struct Artwork: View {
     }
 }
 
+/// A poster's picture, with the title until it is there.
+struct PosterArt: View {
+    let url: String?
+    let name: String
+    var width: CGFloat = 200
+    var corner: CGFloat = 14
+
+    var body: some View {
+        Color.surface
+            .aspectRatio(2 / 3, contentMode: .fit)
+            .overlay { Text(name).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(8) }
+            .overlay { Artwork(url: url, width: width) }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+    }
+}
+
 struct Poster: View {
     let title: Title
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Color.primary.opacity(0.07)
-                .aspectRatio(2 / 3, contentMode: .fit)
-                .overlay { Text(title.title).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(8) }
-                .overlay { Artwork(url: title.poster) }
+            PosterArt(url: title.poster, name: title.title)
                 .overlay(alignment: .bottom) {
                     if let p = title.progress, p > 0.01 { ProgressView(value: min(p, 1)).padding(6) }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(alignment: .topTrailing) {
+                    if title.favorite {
+                        Image(systemName: "heart.fill").font(.caption2).foregroundStyle(Color.lamp).padding(6).background(.black.opacity(0.6), in: Circle()).padding(6)
+                    }
+                }
             Text(title.title).font(.footnote.weight(.medium)).lineLimit(1)
-            Text(title.year.map(String.init) ?? " ").font(.caption2).foregroundStyle(.secondary)
+            HStack {
+                Text(title.year.map(String.init) ?? " ").foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if let r = title.rating { Label(r, systemImage: "star.fill").labelStyle(Tight()).foregroundStyle(Color.gold) }
+            }
+            .font(.caption2)
         }
         .foregroundStyle(.primary)
         .accessibilityElement(children: .combine)

@@ -4,6 +4,7 @@ import SwiftUI
 struct TitlePage: View {
     let title: Title
     @EnvironmentObject private var player: Player
+    @Environment(\.horizontalSizeClass) private var width
     @State private var movie: MoviePage?
     @State private var series: SeriesPage?
     @State private var season: Int?
@@ -26,10 +27,8 @@ struct TitlePage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Color.primary.opacity(0.05)
-                    .frame(height: 300)
-                    .overlay { Artwork(url: backdrop ?? poster, width: 500) }
-                    .clipped()
+                Banner(backdrop: backdrop, poster: poster)
+                    .frame(height: width == .regular ? 440 : 320)
                     .overlay { LinearGradient(colors: [.clear, .ground], startPoint: .center, endPoint: .bottom) }
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {

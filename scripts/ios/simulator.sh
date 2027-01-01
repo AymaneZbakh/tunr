@@ -22,6 +22,7 @@ ffmpeg -v error -y -i "$out/www/one.ts" -c copy -movflags +faststart "$out/www/f
 for i in $(seq 0 11); do
   ffmpeg -v error -y -f lavfi -i "testsrc2=size=300x450,hue=h=$((i * 30))" -frames:v 1 "$out/www/poster$i.jpg"
 done
+ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720" -frames:v 1 "$out/www/wide.jpg"
 python3 - "$out/www/list.m3u" <<'PY'
 import sys
 base = "http://127.0.0.1:8123/"

@@ -301,6 +301,10 @@ async fn run(name: &str, args: &str) -> AppResult<String> {
         data_commands::library_movies(query: LibraryQuery);
         data_commands::library_series(query: LibraryQuery);
         data_commands::library_categories(kind: ContentKind, playlist_id: Option<PlaylistId>);
+        data_commands::library_recent_channels(limit: Option<u32>);
+        data_commands::discover_home();
+        data_commands::discover_genre(id: String, offset: u32, limit: u32);
+        data_commands::metadata_prioritize(targets: Vec<crate::metadata::MetaTarget>);
         data_commands::library_totals(playlist_id: Option<PlaylistId>);
         data_commands::library_variants(item: ItemRef);
         data_commands::library_movie_page(id: MovieId);
