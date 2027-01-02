@@ -10,6 +10,7 @@ struct GridPage: View {
     @Environment(\.horizontalSizeClass) private var width
     @State private var path = NavigationPath()
     @State private var search = ""
+    @StateObject private var scrolled = Scrolled()
 
     private var tab: Tab { kind == .movie ? .movies : .series }
     private var choice: Choice { menu.choice(tab) }
@@ -24,17 +25,21 @@ struct GridPage: View {
     private var loading: Bool { kind == .movie ? movies.loading : series.loading }
     private var name: String { kind == .movie ? "Movies" : "Series" }
 
+    private var prompt: String { "Search \(name.lowercased())" }
+
     var body: some View {
         NavigationStack(path: $path) {
             grid
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .top) { PageTop(text: $search, prompt: prompt, scrolled: scrolled) { EmptyView() } }
+                .bareTop(scrolled)
                 .menuButton()
                 .background(Color.ground)
-                .navigationTitle(choice.name ?? (choice == .favorites ? "Favourites" : name))
+                .navigationTitle(scrolled.down ? "" : choice.name ?? (choice == .favorites ? "Favourites" : name))
                 .navigationBarTitleDisplayMode(.inline)
-                .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(name.lowercased())")
                 .navigationDestination(for: Title.self) { TitlePage(title: $0) }
         }
+        .searchBelow(text: $search, prompt: prompt, here: path.isEmpty, scrolled: scrolled)
         .miniPlayer(on: tab)
         .onChange(of: choice) { _ in path = NavigationPath() }
         #if DEBUG
@@ -56,7 +61,11 @@ struct GridPage: View {
     @ViewBuilder private var grid: some View {
         let titles = titles
         if titles.isEmpty {
-            if loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { NothingHere(what: name.lowercased()) }
+            Group {
+                if loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { NothingHere(what: name.lowercased()) }
+            }
+            .padding(.top, SearchPlace.room)
+            .onAppear { scrolled.top() }
         } else {
             ScrollView {
                 LazyVGrid(columns: [width == .regular ? GridItem(.adaptive(minimum: 148, maximum: 148), spacing: 16) : GridItem(.adaptive(minimum: 106, maximum: 180), spacing: 14)],
@@ -70,8 +79,10 @@ struct GridPage: View {
                             }
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 16).padding(.vertical, SearchPlace.room)
+                .background(ScrollProbe(scrolled: scrolled))
             }
+            .scrollDismissesKeyboard(.immediately)
             // The menu beside them moves the posters, and never resizes or animates them.
             .transaction { $0.animation = nil }
             .id(kind == .movie ? movies.list : series.list)

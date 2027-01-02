@@ -12,6 +12,9 @@ struct GuideView: View {
     /// Days from today.
     let day: Int
     let jump: Int
+    let scrolled: Scrolled
+    /// Taken by the search and the switch until the guide is scrolled.
+    let top: CGFloat
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @Environment(\.horizontalSizeClass) private var width
@@ -42,7 +45,7 @@ struct GuideView: View {
     var body: some View {
         GeometryReader { place in
             GuideTimeline(channels: channels.items, list: channels.list, programs: programs, day: span, now: now.timeIntervalSince1970 * 1000,
-                          playing: player.now?.live == true ? player.now?.id : nil, jump: jump, bottom: place.safeAreaInsets.bottom, wide: width == .regular) { c in
+                          playing: player.now?.live == true ? player.now?.id : nil, jump: jump, scrolled: scrolled, top: top, bottom: place.safeAreaInsets.bottom + SearchPlace.room, wide: width == .regular) { c in
                 player.play(.channel(c), among: channels.items)
             } onProgram: { c, p in
                 chosen = Chosen(channel: c, program: p)

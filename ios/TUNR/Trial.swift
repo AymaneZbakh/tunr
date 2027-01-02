@@ -142,11 +142,12 @@ import SwiftUI
     /// The page on the screen, moved down.
     private static func scroll(to y: CGFloat) {
         func page(in view: UIView) -> UIScrollView? {
-            if let s = view as? UIScrollView, s.window != nil, s.bounds.width > 300, s.contentSize.height > s.bounds.height + 50 { return s }
+            if let s = view as? UIScrollView, s.window != nil, s.bounds.width > 300, s.contentSize.height + s.adjustedContentInset.top + s.adjustedContentInset.bottom > s.bounds.height + 50 { return s }
             return view.subviews.lazy.compactMap { page(in: $0) }.first
         }
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-        windows.lazy.compactMap { page(in: $0) }.first?.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+        guard let s = windows.lazy.compactMap({ page(in: $0) }).first else { return }
+        s.setContentOffset(CGPoint(x: s.contentOffset.x, y: y - s.adjustedContentInset.top), animated: false)
     }
 
     /// Turns the device. Its pictures stay upright, with the page sideways.
@@ -237,7 +238,7 @@ import SwiftUI
     }
 
     private static func allFields(_ view: UIView) -> [UITextField] {
-        (view as? UISearchTextField).map { [$0] } ?? view.subviews.flatMap { allFields($0) }
+        (view as? UITextField).map { [$0] } ?? view.subviews.flatMap { allFields($0) }
     }
 
     /// The guide, what a programme is about, and a past one watched again.
@@ -261,6 +262,10 @@ import SwiftUI
             SideMenu.shared.open = true
             await show("menuside")
             SideMenu.shared.open = false
+            await wait(1)
+            scroll(to: 190)
+            await show("guidedown")
+            scroll(to: 0)
             await wait(1)
             await turn(.portrait)
         }
@@ -403,7 +408,21 @@ import SwiftUI
         await show("movies")
         scroll(to: 500)
         await show("moviesdown")
-        scroll(to: 0)
+        // Typed in at the bottom, what it finds comes in at the top: it stays there, with its keyboard.
+        let low = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).flatMap { allFields($0) }
+            .filter { $0.window != nil && $0.bounds.width > 0 }.max { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }
+        guard let low, let window = low.window, low.convert(low.bounds, to: nil).minY > window.bounds.height / 2 else {
+            throw EngineFailure(kind: "trial", message: "no search at the bottom")
+        }
+        try check("the search at the bottom has the keyboard", low.becomeFirstResponder())
+        await wait(1)
+        low.insertText("paper")
+        await show("searching")
+        try check("the search at the bottom keeps the keyboard", low.isFirstResponder && low.text == "paper")
+        low.selectAll(nil)
+        low.deleteBackward()
+        closeKeyboard()
+        await show("moviestop")
         await filmCategories()
         player.stop()
         let movies: Page<Movie> = try await Engine.call("library_movies", ["query": ["limit": 5]])

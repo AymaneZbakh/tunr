@@ -11,6 +11,10 @@ struct LiveView: View {
     @AppStorage("liveGuide") private var showsGuide = false
     @State private var day = 0
     @State private var jump = 0
+    @StateObject private var scrolled = Scrolled()
+
+    /// The search and the switch above the channels.
+    private static var top: CGFloat { SearchPlace.room + 48 }
 
     private var choice: Choice { menu.choice(.live) }
 
@@ -22,17 +26,16 @@ struct LiveView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                bar
-                list
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .menuButton()
-            .background(Color.ground)
-            .navigationTitle(choice.name ?? (choice == .favorites ? "Favourites" : "Live TV"))
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search channels")
+            list
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .top) { PageTop(text: $search, prompt: "Search channels", scrolled: scrolled) { bar } }
+                .bareTop(scrolled)
+                .menuButton()
+                .background(Color.ground)
+                .navigationTitle(scrolled.down ? "" : choice.name ?? (choice == .favorites ? "Favourites" : "Live TV"))
+                .navigationBarTitleDisplayMode(.inline)
         }
+        .searchBelow(text: $search, prompt: "Search channels", here: true, scrolled: scrolled)
         .miniPlayer(on: .live)
         .task(id: Wanted(choice: choice, search: search, revision: library.revision)) {
             if !search.isEmpty { try? await Task.sleep(nanoseconds: 250_000_000) }
@@ -82,23 +85,32 @@ struct LiveView: View {
 
     @ViewBuilder private var list: some View {
         if channels.items.isEmpty {
-            if channels.loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { NothingHere(what: "channels") }
+            Group {
+                if channels.loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { NothingHere(what: "channels") }
+            }
+            .padding(.top, Self.top)
+            .onAppear { scrolled.top() }
         } else if showsGuide {
-            GuideView(channels: channels, day: day, jump: jump)
+            GuideView(channels: channels, day: day, jump: jump, scrolled: scrolled, top: Self.top)
         } else {
-            List(channels.items) { channel in
-                row(channel)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                    .listRowBackground(player.now?.isChannel(channel.id) == true ? Color.gold.opacity(0.16) : Color.clear)
-                    .swipeActions(edge: .trailing) {
-                        Button(channel.favorite ? "Remove" : "Favourite", systemImage: channel.favorite ? "heart.slash" : "heart") { toggle(channel) }
-                            .tint(.gold)
-                    }
-                    .task {
-                        if channel.id == channels.items.last?.id { await channels.more() }
-                    }
+            List {
+                Color.clear.frame(height: Self.top).background(ScrollProbe(scrolled: scrolled)).bare()
+                ForEach(channels.items) { channel in
+                    row(channel)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowBackground(player.now?.isChannel(channel.id) == true ? Color.gold.opacity(0.16) : Color.clear)
+                        .swipeActions(edge: .trailing) {
+                            Button(channel.favorite ? "Remove" : "Favourite", systemImage: channel.favorite ? "heart.slash" : "heart") { toggle(channel) }
+                                .tint(.gold)
+                        }
+                        .task {
+                            if channel.id == channels.items.last?.id { await channels.more() }
+                        }
+                }
+                Color.clear.frame(height: SearchPlace.room).bare()
             }
             .listStyle(.plain)
+            .scrollDismissesKeyboard(.immediately)
             .environment(\.defaultMinListRowHeight, 44)
             .scrollContentBackground(.hidden)
             .id(channels.list)
@@ -148,6 +160,13 @@ struct LiveView: View {
             guard let on: Bool = try? await Engine.call("favorite_toggle", ["target": ["kind": "channel", "id": channel.id]]) else { return }
             if let i = channels.items.firstIndex(where: { $0.id == channel.id }) { channels.items[i].favorite = on }
         }
+    }
+}
+
+private extension View {
+    /// Room in a list, with nothing in it.
+    func bare() -> some View {
+        listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden).accessibilityHidden(true)
     }
 }
 

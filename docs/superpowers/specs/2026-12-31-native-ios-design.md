@@ -30,6 +30,8 @@ inside the iPhone app, looked like a Windows app. Decided by the user: recreate 
 - The position's thumb: the picture follows once the finger rests, and always when it is lifted.
 - Live TV has Channels and Guide: a timeline by channel, a week back and ahead, each day with the night after it (to six), with replay where the source keeps programmes.
   Without a guide the page says why and how to add one.
+- Movies, Series and Live TV: the search is at the top of the page and leaves with the title when it is scrolled. It then
+  waits at the bottom, above what plays and above the keyboard. Only the sidebar's button stays at the top; in the guide, the hours too.
 - The search stays at the top of Live TV, Movies and Series; its keyboard closes when something opens.
 
 ## How

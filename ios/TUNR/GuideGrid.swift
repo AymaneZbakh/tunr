@@ -13,6 +13,8 @@ struct GuideTimeline: UIViewRepresentable {
     let playing: Int?
     /// Goes up to come back to the present.
     let jump: Int
+    let scrolled: Scrolled
+    let top: CGFloat
     let bottom: CGFloat
     let wide: Bool
     let onChannel: (Channel) -> Void
@@ -26,7 +28,12 @@ struct GuideTimeline: UIViewRepresentable {
     func makeUIView(context: Context) -> GuideGrid {
         context.coordinator.list = list
         context.coordinator.jump = jump
-        return GuideGrid(column: wide ? 200 : 104)
+        let grid = GuideGrid(column: wide ? 200 : 104)
+        grid.contentInset.top = top
+        grid.verticalScrollIndicatorInsets.top = top
+        grid.contentOffset.y = -top
+        scrolled.follow(grid)
+        return grid
     }
 
     func updateUIView(_ grid: GuideGrid, context: Context) {
@@ -38,7 +45,7 @@ struct GuideTimeline: UIViewRepresentable {
         grid.show(channels, programs, day: day, now: now, playing: playing)
         if context.coordinator.list != list {
             context.coordinator.list = list
-            grid.setContentOffset(CGPoint(x: grid.contentOffset.x, y: 0), animated: false)
+            grid.setContentOffset(CGPoint(x: grid.contentOffset.x, y: -top), animated: false)
         }
         if context.coordinator.jump != jump {
             context.coordinator.jump = jump
@@ -84,6 +91,7 @@ final class GuideGrid: UIScrollView {
         contentInsetAdjustmentBehavior = .never
         isDirectionalLockEnabled = true
         alwaysBounceVertical = true
+        keyboardDismissMode = .onDrag
         line.backgroundColor = UIColor(Color.gold)
         line.isUserInteractionEnabled = false
         bar.backgroundColor = UIColor(Color.ground)
@@ -148,7 +156,8 @@ final class GuideGrid: UIScrollView {
             opened = true
             goToNow(animated: false)
         }
-        let left = contentOffset.x, top = contentOffset.y
+        // The hours stay at the top once what is above them has gone.
+        let left = contentOffset.x, top = max(0, contentOffset.y)
         let first = max(0, Int(top / Self.row))
         let last = min(channels.count - 1, Int((top + bounds.height - Self.ruler) / Self.row))
         layoutRuler(left, top)
