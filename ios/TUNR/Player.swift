@@ -521,36 +521,52 @@ struct FullPlayer: View {
 
 /// What plays, small above the menu. Its place stays while the player is large,
 /// so nothing on the page moves when it comes back down.
-private struct MiniPlayer: ViewModifier {
+private struct MiniPlayer<Search: View>: ViewModifier {
     @EnvironmentObject private var player: Player
     @ObservedObject private var status = Player.shared.status
     let tab: Tab
+    /// The page's search, while it waits at the bottom.
+    let searches: Bool
+    let search: Search
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom) {
-            if let now = player.now, player.tab == tab {
-                HStack(spacing: 12) {
-                    Picture(active: !player.expanded).frame(width: 80, height: 45).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(now.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if let s = now.subtitle { Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                    }
-                    Spacer(minLength: 0)
-                    Button(player.state?.paused == true ? "Play" : "Pause", systemImage: player.state?.paused == true ? "play.fill" : "pause.fill") { player.togglePause() }
-                        .labelStyle(.iconOnly).frame(width: 40, height: 44)
-                    Button("Stop", systemImage: "xmark") { player.stop() }.labelStyle(.iconOnly).frame(width: 40, height: 44)
+            if player.tab == tab, searches || player.now != nil {
+                VStack(spacing: 0) {
+                    if searches { search.transition(.move(edge: .bottom).combined(with: .opacity)) }
+                    small
                 }
-                .foregroundStyle(.primary)
-                .padding(8)
-                .contentShape(Rectangle())
-                .onTapGesture { player.show(full: true) }
-                .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .padding(.horizontal, 12).padding(.bottom, 8)
             }
+        }
+    }
+
+    @ViewBuilder private var small: some View {
+        if let now = player.now {
+            HStack(spacing: 12) {
+                Picture(active: !player.expanded).frame(width: 80, height: 45).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(now.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if let s = now.subtitle { Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                Spacer(minLength: 0)
+                Button(player.state?.paused == true ? "Play" : "Pause", systemImage: player.state?.paused == true ? "play.fill" : "pause.fill") { player.togglePause() }
+                    .labelStyle(.iconOnly).frame(width: 40, height: 44)
+                Button("Stop", systemImage: "xmark") { player.stop() }.labelStyle(.iconOnly).frame(width: 40, height: 44)
+            }
+            .foregroundStyle(.primary)
+            .padding(8)
+            .contentShape(Rectangle())
+            .onTapGesture { player.show(full: true) }
+            .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 12).padding(.bottom, 8)
         }
     }
 }
 
 extension View {
-    func miniPlayer(on tab: Tab) -> some View { modifier(MiniPlayer(tab: tab)) }
+    func miniPlayer(on tab: Tab) -> some View { miniPlayer(on: tab, search: false) { EmptyView() } }
+
+    func miniPlayer<Search: View>(on tab: Tab, search: Bool, @ViewBuilder _ field: () -> Search) -> some View {
+        modifier(MiniPlayer(tab: tab, searches: search, search: field()))
+    }
 }

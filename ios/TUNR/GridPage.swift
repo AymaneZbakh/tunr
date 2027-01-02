@@ -39,8 +39,7 @@ struct GridPage: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: Title.self) { TitlePage(title: $0) }
         }
-        .searchBelow(text: $search, prompt: prompt, here: path.isEmpty, scrolled: scrolled)
-        .miniPlayer(on: tab)
+        .miniPlayer(on: tab, search: scrolled.low && path.isEmpty) { SearchBelow(text: $search, prompt: prompt, scrolled: scrolled) }
         .onChange(of: choice) { _ in path = NavigationPath() }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: Trial.openTitle)) { note in

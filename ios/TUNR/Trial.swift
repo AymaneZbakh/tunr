@@ -387,6 +387,10 @@ import SwiftUI
         await show("home")
         player.tab = .live
         await show("live")
+        func lists(in view: UIView) -> [UICollectionView] { (view as? UICollectionView).map { [$0] } ?? view.subviews.flatMap { lists(in: $0) } }
+        let listed = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).flatMap { lists(in: $0) }
+            .filter { $0.window != nil }.map { list in (0 ..< list.numberOfSections).map { list.numberOfItems(inSection: $0) }.reduce(0, +) }.max() ?? 0
+        try check("Live TV lists its \(channels.count) channels: \(listed) rows", listed >= channels.count)
         SideMenu.shared.open = true
         await show("categories")
         SideMenu.shared.open = false

@@ -35,8 +35,7 @@ struct LiveView: View {
                 .navigationTitle(scrolled.down ? "" : choice.name ?? (choice == .favorites ? "Favourites" : "Live TV"))
                 .navigationBarTitleDisplayMode(.inline)
         }
-        .searchBelow(text: $search, prompt: "Search channels", here: true, scrolled: scrolled)
-        .miniPlayer(on: .live)
+        .miniPlayer(on: .live, search: scrolled.low) { SearchBelow(text: $search, prompt: "Search channels", scrolled: scrolled) }
         .task(id: Wanted(choice: choice, search: search, revision: library.revision)) {
             if !search.isEmpty { try? await Task.sleep(nanoseconds: 250_000_000) }
             guard !Task.isCancelled else { return }
